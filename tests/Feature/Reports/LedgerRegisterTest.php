@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\DocumentType;
+use App\Models\GoodsReceiptNote;
 use App\Models\LedgerRegister;
 use App\Models\Supplier;
 use App\Models\User;
@@ -513,6 +514,17 @@ test('only suppliers with nothing running are offered an opening balance', funct
     $this->actingAs($this->user)->put(route('reports.supplier-ledger-register.opening-balance.update', $this->supplier), ['ledger_opening_balance' => 5000])
         ->assertSessionHas('error');
     expect(LedgerRegister::where('supplier_id', $this->supplier->id)->where('document_type', DocumentType::Ob->value)->count())->toBe(0);
+});
+
+test('a supplier whose only GRN is an opening-stock one is still offered an opening balance', function () {
+    $this->user->forceFill(['is_super_admin' => 'Yes'])->save();
+    $opening = Supplier::factory()->create(['disabled' => false, 'ledger_opening_balance' => 0]);
+    $trading = Supplier::factory()->create(['disabled' => false, 'ledger_opening_balance' => 0]);
+    GoodsReceiptNote::factory()->create(['supplier_id' => $opening->id, 'is_opening_stock' => true]);
+    GoodsReceiptNote::factory()->create(['supplier_id' => $trading->id, 'is_opening_stock' => false]);
+
+    $offered = $this->actingAs($this->user)->get(route('reports.supplier-ledger-register.index'))->viewData('suppliersWithoutOpeningBalance');
+    expect($offered->pluck('id')->all())->toContain($opening->id)->not->toContain($trading->id);
 });
 
 test('the opening balances card is only for users allowed to set them', function () {

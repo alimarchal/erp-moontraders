@@ -378,11 +378,17 @@ class LedgerRegisterController extends Controller implements HasMiddleware
             ->where(fn ($query) => $query->where('ledger_opening_balance', 0)->orWhereNull('ledger_opening_balance'))
             ->whereNotExists(fn ($query) => $query->select(DB::raw(1))->from('supplier_ledger_registers')
                 ->whereColumn('supplier_ledger_registers.supplier_id', 'suppliers.id')->whereNull('supplier_ledger_registers.deleted_at'))
+            // An opening-stock GRN is the opening position, not trading: it raises no ledger row, so the
+            // supplier still needs its opening balance entered here.
             ->whereNotExists(fn ($query) => $query->select(DB::raw(1))->from('goods_receipt_notes')
-                ->whereColumn('goods_receipt_notes.supplier_id', 'suppliers.id'))
-            ->whereNotExists(fn ($query) => $query->select(DB::raw(1))->from('current_stock')
-                ->join('products', 'products.id', '=', 'current_stock.product_id')
-                ->whereColumn('products.supplier_id', 'suppliers.id')->where('current_stock.quantity_on_hand', '>', 0));
+                ->whereColumn('goods_receipt_notes.supplier_id', 'suppliers.id')
+                ->where(fn ($grn) => $grn->where('goods_receipt_notes.is_opening_stock', false)->orWhereNull('goods_receipt_notes.is_opening_stock')))
+            ->where(fn ($query) => $query
+                ->whereExists(fn ($grn) => $grn->select(DB::raw(1))->from('goods_receipt_notes')
+                    ->whereColumn('goods_receipt_notes.supplier_id', 'suppliers.id')->where('goods_receipt_notes.is_opening_stock', true))
+                ->orWhereNotExists(fn ($stock) => $stock->select(DB::raw(1))->from('current_stock')
+                    ->join('products', 'products.id', '=', 'current_stock.product_id')
+                    ->whereColumn('products.supplier_id', 'suppliers.id')->where('current_stock.quantity_on_hand', '>', 0)));
     }
 
     private function getUserSupplierScope(): ?int

@@ -3,9 +3,17 @@
      "Received" adds to the cash the salesman must hand in, "Refunded" takes it off. The lines go to the server as JSON
      in the hidden "bottle_securities" input; the server works the amount out again and keeps the lines only for a
      supplier that takes bottle security. Posting books them to 2160 Empty Bottle Security Payable, never to Sales.
-     Expects $customers; $bottleSecurityEntries (edit) are the saved lines. --}}
+     Expects $customers; $bottleSecurityEntries (edit) are the saved lines. After a failed save the lines the user had
+     on the form come back from the flashed input (an emptied card stays empty); the saved lines are the fallback. --}}
 @php
     $bottleSecurityEntries = $bottleSecurityEntries ?? [];
+    $flashedBottleLines = old('bottle_securities');
+    if (is_string($flashedBottleLines)) {
+        $flashedBottleLines = json_decode($flashedBottleLines, true);
+    }
+    if (is_array($flashedBottleLines)) {
+        $bottleSecurityEntries = array_values(array_filter($flashedBottleLines, 'is_array'));
+    }
 @endphp
 <div class="ssf-card ssf-tone-blue mb-6" id="bottleSecurityCard" x-data="bottleSecurityCard(@js($bottleSecurityEntries))" x-show="enabled" x-cloak
     data-testid="bottle-security-card">
@@ -17,7 +25,8 @@
         <div class="flex items-center gap-2">
             <button type="button" class="ssf-bottle-guide" @click="$dispatch('ss-help-section', { section: 'bottles' })" aria-haspopup="dialog"
                 data-testid="bottle-security-guide">مکمل طریقہ (اردو)</button>
-            <button type="button" @click="add()" class="ssf-add">+ Add Line</button>
+            <button type="button" @click="add()" class="ssf-add" data-testid="bottle-add-received" title="A customer paid security for empty bottles">+ Security Received</button>
+            <button type="button" @click="add('refunded')" class="ssf-bottle-return" data-testid="bottle-add-refunded" title="A customer returned bottles and got the security back">↩ Bottle Return</button>
         </div>
     </div>
     <div class="p-0">
@@ -36,11 +45,11 @@
             <tbody>
                 <template x-if="entries.length === 0">
                     <tr>
-                        <td colspan="7" class="py-2 px-1 text-center text-xs italic">No bottle security today. Use “+ Add Line” when a customer pays security for empty bottles.</td>
+                        <td colspan="7" class="py-2 px-1 text-center text-xs italic">No bottle security today. “+ Security Received” when a customer pays for empty bottles; “↩ Bottle Return” when a customer returns bottles and takes the security back.</td>
                     </tr>
                 </template>
                 <template x-for="(entry, index) in entries" :key="entry.uid">
-                    <tr>
+                    <tr :class="entry.entry_type === 'refunded' ? 'ssf-bottle-refund-row' : ''">
                         <td class="py-1 px-1" style="min-width: 220px">
                             <select x-model="entry.customer_id" x-select2="entry.customer_id" class="text-xs border-gray-300 rounded w-full">
                                 <option value="">Walk-in / not recorded</option>
@@ -91,6 +100,10 @@
             .ssf-page .ssf-bottle-guide { padding: 4px 12px; border: 1px solid #7dd3fc; border-radius: 980px; background: #f0f9ff; color: #0369a1; font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", system-ui, sans-serif; font-size: 13px; line-height: 1.9; cursor: pointer; }
             .ssf-page .ssf-bottle-guide:focus-visible { outline: 2px solid #0071e3; outline-offset: 2px; }
             @media (hover: hover) and (pointer: fine) { .ssf-page .ssf-bottle-guide:hover { background: #e0f2fe; } }
+            .ssf-page .ssf-bottle-return { padding: 6px 12px; border: 0; border-radius: 980px; background: rgba(255, 59, 48, .1); color: #c0262d; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+            .ssf-page .ssf-bottle-return:focus-visible { outline: 2px solid #0071e3; outline-offset: 2px; }
+            @media (hover: hover) and (pointer: fine) { .ssf-page .ssf-bottle-return:hover { background: rgba(255, 59, 48, .16); } }
+            .ssf-page .ssf-bottle-refund-row td { background: rgba(255, 59, 48, .04); }
             .ssf-page .ssf-bottle-remove:focus-visible { outline: 2px solid #0071e3; outline-offset: 2px; }
         </style>
         <script>
@@ -153,8 +166,8 @@
                         this.rate = supplier.rate;
                         this.push();
                     },
-                    add() {
-                        this.entries.push({ uid: nextUid++, customer_id: '', entry_type: 'received', bottles: 1, rate: this.rate, notes: '' });
+                    add(type = 'received') {
+                        this.entries.push({ uid: nextUid++, customer_id: '', entry_type: type === 'refunded' ? 'refunded' : 'received', bottles: 1, rate: this.rate, notes: '' });
                     },
                     remove(index) {
                         this.entries.splice(index, 1);

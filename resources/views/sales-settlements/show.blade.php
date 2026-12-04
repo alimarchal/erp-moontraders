@@ -1446,7 +1446,7 @@
         @if ($settlement->status === 'posted')
             @can('sales-settlement-revert')
                 <x-password-confirm-modal id="revertSettlementModal" title="Confirm Settlement Reversal"
-                    message="WARNING: This will reverse ALL stock movements, inventory ledger entries, customer balances, and GL entries for settlement {{ $settlement->settlement_number }} and reset it to DRAFT."
+                    message="WARNING: This will reverse ALL stock movements, inventory ledger entries, customer balances, and GL entries for settlement {{ $settlement->settlement_number }} and reset it to DRAFT.{{ $hasBottleSecurity ? ' Its empty bottle security (net Rs '.number_format($bottleSecurityNet, 2).') comes back out of 2160 Empty Bottle Security Payable with the journal; the bottle lines stay on the draft for the next post. If the BS ledger line for this month is already posted, post the settlement again (or lower the BS line of next month).' : '' }}"
                     errorKey="password" warningClass="text-red-600" confirmButtonText="Confirm Reverse"
                     confirmButtonClass="bg-red-600 hover:bg-red-700" />
 

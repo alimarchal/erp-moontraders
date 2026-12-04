@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\ChartOfAccount;
+use App\Models\Customer;
 use App\Support\SettlementCreditLimit;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -77,6 +78,19 @@ class UpdateSalesSettlementRequest extends FormRequest
             function (Validator $validator) {
                 foreach (SettlementCreditLimit::problems($this->input('credit_sales')) as $problem) {
                     $validator->errors()->add('credit_sales', $problem);
+                }
+            },
+            // Every bottle security customer is checked in one query, not one query per line.
+            function (Validator $validator) {
+                $lines = collect($this->input('bottle_securities', []))->filter(fn ($line) => is_array($line) && ! empty($line['customer_id']));
+                if ($lines->isEmpty()) {
+                    return;
+                }
+                $known = Customer::whereIn('id', $lines->pluck('customer_id')->map(fn ($id) => (int) $id)->unique())->pluck('id')->all();
+                foreach ($lines as $index => $line) {
+                    if (! in_array((int) $line['customer_id'], $known, true)) {
+                        $validator->errors()->add("bottle_securities.{$index}.customer_id", 'Bottle security line '.($index + 1).' has a customer that no longer exists. Choose the customer again.');
+                    }
                 }
             },
         ];
@@ -172,7 +186,7 @@ class UpdateSalesSettlementRequest extends FormRequest
             'advance_taxes.*.notes' => 'nullable|string',
 
             'bottle_securities' => 'nullable|array',
-            'bottle_securities.*.customer_id' => 'nullable|exists:customers,id',
+            'bottle_securities.*.customer_id' => 'nullable|integer',
             'bottle_securities.*.entry_type' => 'required|in:received,refunded',
             'bottle_securities.*.bottles' => 'required|integer|min:1|max:100000',
             'bottle_securities.*.rate' => 'required|numeric|gt:0|max:9999999',

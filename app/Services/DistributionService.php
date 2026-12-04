@@ -1644,34 +1644,39 @@ class DistributionService
     }
 
     /**
-     * Get all required accounting accounts
+     * The accounts a settlement posts to, keyed by role; a role whose account is missing is null. One query for all.
+     *
+     * @return array<string, ChartOfAccount|null>
      */
     protected function getAccountingAccounts(): array
     {
-        return [
-            // Cash & equivalents
-            'cash' => ChartOfAccount::where('account_code', '1121')->first(),
-            'cheques_in_hand' => ChartOfAccount::where('account_code', '1122')->first(),
-            'salesman_clearing' => ChartOfAccount::where('account_code', '1123')->first(),
-            'bank_fallback' => ChartOfAccount::where('account_code', '1171')->first(),
-            'debtors' => ChartOfAccount::where('account_code', '1111')->first(),
-            'earnest_money' => ChartOfAccount::where('account_code', '1141')->first(),
-            'advance_tax' => ChartOfAccount::where('account_code', '1161')->first(),
-            'stock_in_hand' => ChartOfAccount::where('account_code', '1151')->first(),
-            'inventory' => ChartOfAccount::where('account_code', '1155')->first(),
-            'sales' => ChartOfAccount::where('account_code', '4110')->first(),
-            'cogs' => ChartOfAccount::where('account_code', '5111')->first(),
-            'toll_tax' => ChartOfAccount::where('account_code', '5272')->first(),
-            'amr_powder' => ChartOfAccount::where('account_code', '5252')->first(),
-            'amr_liquid' => ChartOfAccount::where('account_code', '5262')->first(),
-            'scheme' => ChartOfAccount::where('account_code', '5292')->first(),
-            'food_salesman_loader' => ChartOfAccount::where('account_code', '5282')->first(),
-            'percentage' => ChartOfAccount::where('account_code', '5223')->first(),
-            'misc_expense' => ChartOfAccount::where('account_code', '5213')->first(),
-            'round_off' => ChartOfAccount::where('account_code', '5271')->first(),
-            'excess_income' => ChartOfAccount::where('account_code', '4250')->first(),
-            'bottle_security_payable' => ChartOfAccount::where('account_code', LedgerRegisterService::BOTTLE_SECURITY_PAYABLE_CODE)->first(),
+        $codes = [
+            'cash' => '1121',
+            'cheques_in_hand' => '1122',
+            'salesman_clearing' => '1123',
+            'bank_fallback' => '1171',
+            'debtors' => '1111',
+            'earnest_money' => '1141',
+            'advance_tax' => '1161',
+            'stock_in_hand' => '1151',
+            'inventory' => '1155',
+            'sales' => '4110',
+            'cogs' => '5111',
+            'toll_tax' => '5272',
+            'amr_powder' => '5252',
+            'amr_liquid' => '5262',
+            'scheme' => '5292',
+            'food_salesman_loader' => '5282',
+            'percentage' => '5223',
+            'misc_expense' => '5213',
+            'round_off' => '5271',
+            'excess_income' => '4250',
+            'bottle_security_payable' => LedgerRegisterService::BOTTLE_SECURITY_PAYABLE_CODE,
         ];
+
+        $accounts = ChartOfAccount::whereIn('account_code', array_values($codes))->get()->keyBy('account_code');
+
+        return array_map(fn (string $code) => $accounts->get($code), $codes);
     }
 
     /**

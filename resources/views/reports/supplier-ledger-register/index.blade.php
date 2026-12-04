@@ -765,7 +765,7 @@
                 @endif
                 <div class="rg-add-row rg-add-ledger" x-data="{ online: @js(old('online_amount', '')), invoice: @js(old('invoice_amount', '')), expenses: @js(old('expenses_amount', '')), za: @js(old('za_point_five_percent_amount', '')), claim: @js(old('claim_adjust_amount', '')), bottle: @js(old('bottle_security_amount', '')),
                         get net() { return (+this.online || 0) + (+this.za || 0) + (+this.claim || 0) - (+this.invoice || 0) - (+this.expenses || 0) - (+this.bottle || 0); } }"
-                    x-on:rg-bottle-prefill.window="bottle = $event.detail.amount;
+                    x-on:rg-bottle-prefill.window="online = ''; invoice = ''; expenses = ''; za = ''; claim = ''; bottle = $event.detail.amount;
                         $root.closest('form').querySelector('#add_lr_date').value = $event.detail.date;
                         $root.closest('form').querySelector('#add_lr_doc').value = $event.detail.document;
                         const type = $root.closest('form').querySelector('#add_lr_type'); type.value = 'BS'; window.rgSyncSelects && window.rgSyncSelects($root.closest('form'));">

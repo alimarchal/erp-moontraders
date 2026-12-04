@@ -9,7 +9,8 @@ use Illuminate\Support\Facades\DB;
  * (document type BS) moves it to Creditors.
  *
  * A fresh database gets its chart of accounts from the seeders after migrating, so this only
- * acts when the Current Liabilities group already exists.
+ * acts when the Current Liabilities group already exists; EmptyBottleSecurityAccountSeeder adds
+ * 2160 on a fresh install.
  */
 return new class extends Migration
 {

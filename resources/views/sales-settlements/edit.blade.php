@@ -978,7 +978,7 @@
                                         <input type="hidden" id="summary_short_excess" value="0.00" />
 
                                         <x-advance-tax-modal
-                                            :customers="\App\Models\Customer::orderBy('customer_name')->get(['id', 'customer_name', 'customer_code'])" entriesInputId="advance_taxes"
+                                            :customers="$allCustomers" entriesInputId="advance_taxes"
                                             :initialEntries="$advanceTaxesDecoded" />
                                         <x-amr-expense-modal :products="$powderProducts" title="AMR Powder"
                                             accountCode="5252" triggerEvent="open-amr-powder-modal"
@@ -1019,7 +1019,7 @@
                                         <x-recoveries-modal :customers="$customers" :bankAccounts="$bankAccounts"
                                             entriesInputId="recoveries_entries" />
                                         <x-percentage-expense-modal
-                                            :customers="\App\Models\Customer::orderBy('customer_name')->get(['id', 'customer_name', 'customer_code'])" entriesInputId="percentage_expenses"
+                                            :customers="$allCustomers" entriesInputId="percentage_expenses"
                                             triggerEvent="open-percentage-expense-modal"
                                             updatedEvent="percentage-expense-updated"
                                             :initialEntries="$settlement->percentageExpenses->map(fn($p) => [

@@ -170,7 +170,7 @@
                                 <span class="italic text-gray-500">No batch data</span>
                             @endif
                         </td>
-                        <td class="text-right font-mono font-bold">{{ number_format($item->quantity_sold, 2) }}</td>
+                        <td class="text-right font-mono font-bold">{{ number_format($item->quantity_sold, 2) }}@if ((float) $item->quantity_sold_domestic > 0)<div class="text-xs font-normal">Com {{ number_format($item->quantity_sold - $item->quantity_sold_domestic, 0) }} · Dom {{ number_format($item->quantity_sold_domestic, 0) }}</div>@endif</td>
                         <td class="text-right font-mono">{{ number_format($item->quantity_returned, 2) }}</td>
                         <td class="text-right font-mono text-red-600">{{ number_format($item->quantity_shortage, 2) }}</td>
                         <td class="text-right font-mono">{{ number_format($bfOut, 2) }}</td>

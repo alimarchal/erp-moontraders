@@ -35,6 +35,7 @@ class StoreSupplierRequest extends FormRequest
             'is_fmr_allowed' => $this->boolean('is_fmr_allowed'),
             'is_advance_tax_income' => $this->boolean('is_advance_tax_income'),
             'has_bottle_security' => $this->boolean('has_bottle_security'),
+            'has_domestic_rate' => $this->boolean('has_domestic_rate'),
             'disabled' => $this->boolean('disabled'),
         ]);
     }
@@ -66,6 +67,7 @@ class StoreSupplierRequest extends FormRequest
             'bottle_security_rate' => $this->boolean('has_bottle_security')
                 ? ['required', 'numeric', 'gt:0', 'max:9999999']
                 : ['nullable', 'numeric', 'min:0', 'max:9999999'],
+            'has_domestic_rate' => ['boolean'],
             'qty_entry_mode' => ['nullable', Rule::in(['pieces', 'carton'])],
             'grn_line_columns' => ['nullable', 'array', 'max:'.count(Supplier::GRN_LINE_COLUMNS)],
             'grn_line_columns.*.key' => ['required', 'string', 'distinct', Rule::in(array_keys(Supplier::GRN_LINE_COLUMNS))],
@@ -101,6 +103,7 @@ class StoreSupplierRequest extends FormRequest
         $validated['is_fmr_allowed'] = (bool) ($validated['is_fmr_allowed'] ?? false);
         $validated['is_advance_tax_income'] = (bool) ($validated['is_advance_tax_income'] ?? false);
         $validated['has_bottle_security'] = (bool) ($validated['has_bottle_security'] ?? false);
+        $validated['has_domestic_rate'] = (bool) ($validated['has_domestic_rate'] ?? false);
         // The rate stays on the form while the switch is off, so turning it back on needs no retyping.
         if (array_key_exists('bottle_security_rate', $validated)) {
             $validated['bottle_security_rate'] = (float) ($validated['bottle_security_rate'] ?? 0);

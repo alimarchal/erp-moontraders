@@ -513,8 +513,9 @@ class SalesSettlementController extends Controller implements HasMiddleware
     public function fetchGoodsIssueItems($id)
     {
         $goodsIssue = GoodsIssue::where('status', 'issued')
-            ->with(['warehouse', 'vehicle', 'employee', 'items.product', 'items.uom'])
+            ->with(['warehouse', 'vehicle', 'employee', 'items.product', 'items.uom', 'supplier:id,has_domestic_rate'])
             ->findOrFail($id);
+        $hasDomesticRate = (bool) $goodsIssue->supplier?->has_domestic_rate;
 
         // Get IDs of posted settlements from earlier goods issues on this vehicle
         // These may have been posted AFTER this GI was created, so their ledger entry IDs
@@ -580,10 +581,13 @@ class SalesSettlementController extends Controller implements HasMiddleware
 
         // Format items to ensure product and uom data are included
         // A line whose whole quantity was removed before settlement has nothing to settle.
-        $formattedItems = $goodsIssue->itemsInSettlementOrder()->filter(fn ($item) => (float) $item->quantity_issued > 0.0005)->values()->map(function ($item) {
+        $formattedItems = $goodsIssue->itemsInSettlementOrder()->filter(fn ($item) => (float) $item->quantity_issued > 0.0005)->values()->map(function ($item) use ($hasDomesticRate) {
             return [
                 'id' => $item->id,
                 'line_no' => $item->line_no,
+                'domestic_selling_price' => $hasDomesticRate && $item->product->domestic_selling_price !== null
+                    ? (float) $item->product->domestic_selling_price
+                    : null,
                 'is_supplementary' => (bool) $item->is_supplementary,
                 'supplementary_date' => $item->is_supplementary ? $item->supplementary_posted_at?->format('d M') : null,
                 'product_id' => $item->product_id,
@@ -613,6 +617,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
             'employee_id' => $goodsIssue->employee_id,
             'vehicle' => $goodsIssue->vehicle->vehicle_number,
             'supplier_id' => $goodsIssue->supplier_id,
+            'has_domestic_rate' => $hasDomesticRate,
             'items' => $formattedItems,
         ]);
     }
@@ -1267,6 +1272,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
                     'selling_price' => (float) $existingBatch->selling_price,
                     'unit_cost' => (float) $existingBatch->unit_cost,
                     'is_promotional' => (bool) $existingBatch->is_promotional,
+                    'domestic_selling_price' => $existingBatch->domestic_selling_price !== null ? (float) $existingBatch->domestic_selling_price : null,
                 ];
             }
         }
@@ -1392,9 +1398,15 @@ class SalesSettlementController extends Controller implements HasMiddleware
      * price may have changed since. Live stock is only consulted for
      * batches that are new to the settlement.
      *
-     * @param  array<int, array<int, array{selling_price: float, unit_cost: float, is_promotional: bool}>>  $savedBatchPricing
+     * $domesticRates holds the current Domestic rate per product for a supplier that sells
+     * one product at a Commercial and a Domestic rate. The bottles typed as Domestic on a
+     * batch line are valued at that rate (or at the rate already saved on the line when a
+     * settlement is edited); the rest of the sold bottles keep the batch selling price.
+     *
+     * @param  array<int, array<int, array{selling_price: float, unit_cost: float, is_promotional: bool, domestic_selling_price?: float|null}>>  $savedBatchPricing
+     * @param  array<int, float>  $domesticRates
      */
-    private function calculateItemFinancialsUsingBatches(array $item, array $savedBatchPricing = []): array
+    private function calculateItemFinancialsUsingBatches(array $item, array $savedBatchPricing = [], array $domesticRates = []): array
     {
         $qtySold = (float) ($item['quantity_sold'] ?? 0);
         $unitCostFallback = (float) ($item['unit_cost'] ?? 0);
@@ -1432,7 +1444,13 @@ class SalesSettlementController extends Controller implements HasMiddleware
 
                 $batchQtySold = (float) ($batch['quantity_sold'] ?? 0);
 
-                $totalSalesValue += $batchQtySold * $effectiveSellingPrice;
+                $domesticRate = $saved['domestic_selling_price'] ?? $domesticRates[(int) ($item['product_id'] ?? 0)] ?? null;
+                $batchQtyDomestic = $domesticRate === null
+                    ? 0.0
+                    : min(max(0.0, (float) ($batch['quantity_sold_domestic'] ?? 0)), max(0.0, $batchQtySold));
+
+                $totalSalesValue += ($batchQtySold - $batchQtyDomestic) * $effectiveSellingPrice
+                    + $batchQtyDomestic * (float) $domesticRate;
                 $totalCogs += $batchQtySold * $batchUnitCost;
                 $soldQtyFromBatches += $batchQtySold;
 
@@ -1440,6 +1458,8 @@ class SalesSettlementController extends Controller implements HasMiddleware
                     'selling_price' => $effectiveSellingPrice,
                     'unit_cost' => $batchUnitCost,
                     'is_promotional' => $isPromotional,
+                    'quantity_sold_domestic' => $batchQtyDomestic,
+                    'domestic_selling_price' => $domesticRate,
                 ];
             }
         }
@@ -1486,9 +1506,9 @@ class SalesSettlementController extends Controller implements HasMiddleware
             $quantitySold = (float) $item->batches->sum('quantity_sold');
             $quantityReturned = (float) $item->batches->sum('quantity_returned');
 
-            $totalSalesValue = $item->batches->sum(function ($batch) {
-                return (float) $batch->quantity_sold * (float) $batch->selling_price;
-            });
+            $quantitySoldDomestic = (float) $item->batches->sum('quantity_sold_domestic');
+
+            $totalSalesValue = $item->batches->sum(fn (SalesSettlementItemBatch $batch) => $batch->salesValue());
 
             $totalCogs = $item->batches->sum(function ($batch) {
                 return (float) $batch->quantity_sold * (float) $batch->unit_cost;
@@ -1496,6 +1516,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
 
             if ($quantitySold > 0 || $quantityReturned > 0 || $totalSalesValue > 0 || $totalCogs > 0) {
                 $item->quantity_sold = $quantitySold;
+                $item->quantity_sold_domestic = $quantitySoldDomestic;
                 $item->quantity_returned = $quantityReturned;
                 $item->total_sales_value = $totalSalesValue;
                 $item->total_cogs = $totalCogs;
@@ -1845,10 +1866,12 @@ class SalesSettlementController extends Controller implements HasMiddleware
                         'batch_code' => $batch['batch_code'],
                         'quantity_issued' => $batchQtyIssued,
                         'quantity_sold' => $batchQtySold,
+                        'quantity_sold_domestic' => $autoDistribute ? 0 : ($batchFinancial['quantity_sold_domestic'] ?? 0),
                         'quantity_returned' => $batchQtyReturned,
                         'quantity_shortage' => $batchQtyShortage,
                         'unit_cost' => $batchFinancial['unit_cost'] ?? $batch['unit_cost'] ?? $item['unit_cost'],
                         'selling_price' => $batchFinancial['selling_price'] ?? $batch['selling_price'] ?? $item['unit_cost'],
+                        'domestic_selling_price' => $batchFinancial['domestic_selling_price'] ?? null,
                         'is_promotional' => $batch['is_promotional'] ?? false,
                     ]);
                 }
@@ -2034,6 +2057,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
         $totalCogs = 0.0;
         $totalSalesValue = 0.0;
         $itemFinancials = [];
+        $domesticRates = $this->domesticRatesForGoodsIssue((int) $request->goods_issue_id);
 
         foreach ($request->items as $index => $item) {
             $totalQuantityIssued += (float) $item['quantity_issued'];
@@ -2042,7 +2066,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
             $totalQuantityReturned += (float) ($item['quantity_returned'] ?? 0);
             $totalQuantityShortage += (float) ($item['quantity_shortage'] ?? 0);
 
-            $financials = $this->calculateItemFinancialsUsingBatches($item, $savedBatchPricing);
+            $financials = $this->calculateItemFinancialsUsingBatches($item, $savedBatchPricing, $domesticRates);
             $itemFinancials[$index] = $financials;
 
             $totalCogs += $financials['total_cogs'];
@@ -2196,6 +2220,28 @@ class SalesSettlementController extends Controller implements HasMiddleware
         // Supplier flag keeps this behavior configurable and avoids hardcoding
         // Kausar-specific logic into settlement calculations.
         return (bool) Supplier::whereKey($supplierId)->value('is_advance_tax_income');
+    }
+
+    /**
+     * Current Domestic rate of each product on a goods issue whose supplier sells at a
+     * Commercial and a Domestic rate. Empty for every other supplier, so their
+     * settlements value every sold unit at the batch selling price as before.
+     *
+     * @return array<int, float>
+     */
+    private function domesticRatesForGoodsIssue(int $goodsIssueId): array
+    {
+        $goodsIssue = GoodsIssue::with('supplier:id,has_domestic_rate')->find($goodsIssueId, ['id', 'supplier_id']);
+
+        if (! $goodsIssue?->supplier?->has_domestic_rate) {
+            return [];
+        }
+
+        return Product::whereIn('id', $goodsIssue->items()->select('product_id'))
+            ->whereNotNull('domestic_selling_price')
+            ->pluck('domestic_selling_price', 'id')
+            ->map(fn ($rate) => (float) $rate)
+            ->all();
     }
 
     private function supplierHasBottleSecurity(?int $supplierId): bool

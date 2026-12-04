@@ -119,6 +119,64 @@
                 'php artisan optimize:clear',
             ]],
         ]],
+        // One product sold at a Commercial and a Domestic rate (Nestle 19L water).
+        'rates' => ['title' => 'کمرشل اور ڈومیسٹک ریٹ (ایک پروڈکٹ، دو ریٹ)', 'lines' => [
+            'نیسلے 19 لیٹر کی ایک ہی بوتل کمپنی سے ایک ہی قیمت پر آتی ہے، مگر Commercial گاہک کو ایک ریٹ پر اور Domestic گاہک کو دوسرے ریٹ پر بکتی ہے۔',
+            'کون سی بوتل کس ریٹ پر بکی، یہ سیل کے بعد پتا چلتا ہے؛ اس لیے سٹاک ایک ہی پروڈکٹ پر رہتا ہے اور تقسیم صرف سیل سیٹلمنٹ میں ہوتی ہے۔',
+            'Batch Transfer کی ضرورت نہیں؛ GRN اور Goods Issue پہلے کی طرح ایک ہی پروڈکٹ پر بنتے ہیں۔',
+        ], 'blocks' => [
+            ['heading' => 'ریٹ کہاں سے آتے ہیں', 'lines' => [
+                'Commercial ریٹ = بیچ کی Selling Price، جو GRN بناتے وقت ہر لائن پر لکھی جاتی ہے (خالی ہو تو پروڈکٹ کی Selling price)۔',
+                'Domestic ریٹ = `Products → Pure Life Water 18.9L(Market) → Edit → Domestic selling price`۔',
+                'سپلائر پر سوئچ: `Suppliers → Nestle Pakistan-HOD 19L → Edit → Sells at a Commercial and a Domestic rate`۔ یہ آن ہو تبھی سیٹلمنٹ میں Domestic خانہ آتا ہے۔',
+                'ریٹ بدلنا ہو تو پروڈکٹ میں Domestic selling price بدل دیں؛ پرانی سیٹلمنٹس اپنے محفوظ کیے ریٹ پر ہی رہتی ہیں، Edit کرنے پر بھی۔',
+            ]],
+            ['heading' => 'پورا سفر (ایک نظر میں)', 'flow' => [
+                ['GRN', 'ایک پروڈکٹ، مثلاً 60 بوتلیں، کاسٹ 410، Selling 415'],
+                ['Goods Issue', 'وین کو 60 بوتلیں، ایک ہی لائن'],
+                ['سیل', 'سیلز مین Commercial اور Domestic دونوں کو بیچتا ہے'],
+                ['سیٹلمنٹ', 'Sold میں کل بوتلیں، نیچے Domestic خانے میں ڈومیسٹک بوتلیں'],
+                ['Post', 'سیلز = Commercial × 415 + Domestic × 420'],
+            ]],
+            ['heading' => 'سیٹلمنٹ میں کیسے بھریں', 'steps' => [
+                'سیل سیٹلمنٹ کھولیں اور نیسلے 19 لیٹر کا Goods Issue چنیں۔',
+                'ہر بیچ کی لائن پر Sold میں کل بکی ہوئی بوتلیں لکھیں، Commercial اور Domestic ملا کر۔',
+                'Sold کے نیچے پیلے "`Domestic @ 420.00`" خانے میں صرف ڈومیسٹک بوتلیں لکھیں؛ نیچے "`Commercial …`" خود بن جاتا ہے۔',
+                'Domestic کبھی Sold سے زیادہ نہیں ہو سکتا؛ زیادہ لکھیں تو خانہ خود Sold کے برابر ہو جاتا ہے۔',
+                'Returned اور Shortage پہلے کی طرح لکھیں؛ ان کی قیمت بیچ کے ریٹ پر لگتی ہے۔',
+                'نیچے Value Totals میں Sold کی رقم کے ساتھ "`Com … · Dom …`" دکھتا ہے اور Sales Summary کی Net Sale خود بدل جاتی ہے۔',
+                'نوٹوں کی گنتی میں پورا کیش لکھیں؛ Short/Excess صفر آنا چاہیے۔ پھر Save اور Post کریں۔',
+            ]],
+            ['heading' => 'مثال', 'lines' => [
+                'وین پر 60 بوتلیں گئیں: 50 بکیں، 8 واپس آئیں، 2 شارٹ۔ 50 میں سے 20 Domestic تھیں۔',
+                'Sold = 50، Domestic = 20، یعنی Commercial = 30۔',
+                '`Sales = 30 × 415 + 20 × 420 = 12,450 + 8,400 = 20,850`۔',
+                'COGS پہلے جیسی: `50 × 410 = 20,500`؛ سٹاک، وین اور COGS پر Domestic کا کوئی اثر نہیں۔',
+            ]],
+            ['heading' => 'کھاتے اور رپورٹیں', 'lines' => [
+                'Post پر جرنل پہلے جیسا ہی بنتا ہے؛ بس `4110 Sales` میں رقم Commercial اور Domestic دونوں ملا کر جاتی ہے۔',
+                'Revert کرنے پر سب الٹ جاتا ہے اور Domestic کی تعداد سیٹلمنٹ میں محفوظ رہتی ہے؛ Edit کر کے دوبارہ Post کر سکتے ہیں۔',
+                'Show اور Print پر Sold کے نیچے "`Commercial … · Domestic … at 420.00`" دکھتا ہے۔',
+                'Investment Summary، Daily Sales، Trial Balance اور باقی رپورٹیں سیٹلمنٹ کی کل سیلز رقم لیتی ہیں، اس لیے سب برابر رہتی ہیں۔',
+            ]],
+            ['heading' => 'دھیان رکھیں', 'lines' => [
+                'پرانی "Pure Life Water 18.9L(Domestic)" پروڈکٹ بند (Inactive) کر دی گئی ہے؛ اب سب کچھ "(Market)" پروڈکٹ پر ہوتا ہے۔',
+                'Migration اسے صرف تبھی بند کرتی ہے جب اس پر کوئی سٹاک یا ریکارڈ نہ ہو۔',
+                'باقی کمپنیوں پر کوئی فرق نہیں: ان کا Domestic خانہ نظر نہیں آتا اور حساب پہلے جیسا رہتا ہے۔',
+            ]],
+            ['heading' => 'پروڈکشن پر لگانے کا طریقہ (ایک بار)', 'steps' => [
+                'پہلے ڈیٹا بیس کا بیک اپ لیں: `php artisan backup:run --only-db`',
+                'کوڈ لیں: `git pull origin main`',
+                'ڈیٹا بیس اپڈیٹ کریں: `php artisan migrate --force`',
+                'کیش صاف کریں: `php artisan optimize:clear`',
+                'چیک کریں: سپلائر پر سوئچ آن، Market پروڈکٹ پر Domestic selling price 420، اور Domestic پروڈکٹ Inactive۔',
+            ], 'code' => [
+                'php artisan backup:run --only-db',
+                'git pull origin main',
+                'php artisan migrate --force',
+                'php artisan optimize:clear',
+            ]],
+        ]],
     ];
 
     // Escapes a help line and shows `...` parts (account codes, commands, menu paths) left-to-right inside the Urdu text.
@@ -180,8 +238,8 @@
     .ssh-body bdi { unicode-bidi: isolate; }
     .ssh-body bdi:not(.ssh-en) { white-space: nowrap; }
     .ssh-en { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif; font-size: .92em; color: #0c4a6e; }
-    [data-help-topic="bottles"] li { line-height: 2.15; }
-    [data-help-topic="bottles"] .ssh-steps li::before { top: 15px; }
+    [data-help-topic="bottles"] li, [data-help-topic="rates"] li { line-height: 2.15; }
+    [data-help-topic="bottles"] .ssh-steps li::before, [data-help-topic="rates"] .ssh-steps li::before { top: 15px; }
     @media (max-width: 640px) {
         .ssh-wrap { padding: 0; align-items: flex-end; }
         .ssh-box { max-width: none; max-height: 88vh; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }

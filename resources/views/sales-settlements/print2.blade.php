@@ -48,6 +48,7 @@
     $netMargin = $netSale > 0 ? ($netProfit / $netSale) * 100 : 0;
 
     $valueTotals = ['issued_qty' => 0, 'issued_value' => 0, 'sold_qty' => 0, 'sold_value' => 0, 'returned_qty' => 0, 'returned_value' => 0, 'shortage_qty' => 0, 'shortage_value' => 0];
+    $domesticPremium = 0.0;
     foreach ($settlement->items as $item) {
         $priceFallback = (float) ($item->unit_selling_price > 0 ? $item->unit_selling_price : $item->unit_cost);
         $lines = $item->batches->count() > 0
@@ -59,9 +60,15 @@
                 $valueTotals[$key.'_qty'] += $qty;
                 $valueTotals[$key.'_value'] += $qty * $price;
             }
+            // Domestic bottles are part of Sold but valued at the Domestic rate saved on the line.
+            if ($line instanceof \App\Models\SalesSettlementItemBatch) {
+                $premium = $line->salesValue() - (float) $line->quantity_sold * $price;
+                $valueTotals['sold_value'] += $premium;
+                $domesticPremium += $premium;
+            }
         }
     }
-    $bfOutValue = $valueTotals['issued_value'] - $valueTotals['sold_value'] - $valueTotals['returned_value'] - $valueTotals['shortage_value'];
+    $bfOutValue = $valueTotals['issued_value'] - $valueTotals['sold_value'] + $domesticPremium - $valueTotals['returned_value'] - $valueTotals['shortage_value'];
 
     // Group expenses (same rows and order as the classic sheet)
     $predefinedExpenseCodes = ['5272', '5252', '5262', '5292', '1161', '5282', '5223', '5221'];
@@ -362,7 +369,7 @@
                                     <span class="muted">No batch data</span>
                                 @endforelse
                             </td>
-                            <td class="n b">{{ $money($item->quantity_sold) }}</td>
+                            <td class="n b">{{ $money($item->quantity_sold) }}@if ((float) $item->quantity_sold_domestic > 0)<br><small>Com {{ number_format($item->quantity_sold - $item->quantity_sold_domestic, 0) }} · Dom {{ number_format($item->quantity_sold_domestic, 0) }}</small>@endif</td>
                             <td class="n">{{ $money($item->quantity_returned) }}</td>
                             <td class="n {{ $item->quantity_shortage > 0 ? 'b' : '' }}">{{ $money($item->quantity_shortage) }}</td>
                             <td class="n">{{ $money($bfOut) }}</td>

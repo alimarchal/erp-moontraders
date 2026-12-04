@@ -204,6 +204,12 @@ $val = fn (string $field, $default = null) => old($field, optional($product)->{$
                     @error('unit_sell_price') <p class="uf-error">{{ $message }}</p> @enderror
                 </div>
                 <div class="uf-field">
+                    <label for="domestic_selling_price">Domestic selling price</label>
+                    <input id="domestic_selling_price" type="number" name="domestic_selling_price" step="0.01" min="0" value="{{ $val('domestic_selling_price') }}" placeholder="420">
+                    <p class="uf-hint" style="font-size:12px;color:#64748b;margin-top:4px">Second rate for the same product (e.g. Nestle 19L Domestic). Used only when the supplier sells at Commercial and Domestic rates; leave empty otherwise.</p>
+                    @error('domestic_selling_price') <p class="uf-error">{{ $message }}</p> @enderror
+                </div>
+                <div class="uf-field">
                     <label for="expiry_price">Expiry price</label>
                     <input id="expiry_price" type="number" name="expiry_price" step="0.01" min="0" value="{{ $val('expiry_price') }}" placeholder="900">
                     @error('expiry_price') <p class="uf-error">{{ $message }}</p> @enderror

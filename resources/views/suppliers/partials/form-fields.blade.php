@@ -205,6 +205,32 @@
             </div>
         </section>
 
+        {{-- Sales settlement: second (Domestic) selling rate on one product --}}
+        <section class="sp-card" aria-labelledby="sp-domestic" data-testid="supplier-domestic-rate">
+            <header class="sp-card-head">
+                <div>
+                    <h2 class="sp-card-title" id="sp-domestic">Sales settlement: Commercial and Domestic rates</h2>
+                    <p class="sp-card-sub">For companies that sell the same product at two rates, decided only after the sale (Nestle 19L water).</p>
+                </div>
+            </header>
+            <div class="sp-card-body sp-stack" style="gap:12px">
+                <ul class="sp-list">
+                    <li>
+                        <label class="sp-row" for="has_domestic_rate">
+                            <span class="sp-row-text"><span class="sp-row-title">Sells at a Commercial and a Domestic rate</span>
+                                <span class="sp-row-sub">Adds a “Domestic” box under Sold on each settlement line whose product has a Domestic rate.</span></span>
+                            <input type="hidden" name="has_domestic_rate" value="0">
+                            <input id="has_domestic_rate" class="sp-switch" type="checkbox" role="switch" name="has_domestic_rate" value="1" @checked($checked('has_domestic_rate'))>
+                        </label>
+                    </li>
+                </ul>
+                <details class="sp-details">
+                    <summary>Where the two rates come from</summary>
+                    <p><b>Commercial</b> = the batch selling price set on the GRN (or the product's Selling price). <b>Domestic</b> = the product's <b>Domestic selling price</b> (Products → Edit → Pricing). Stock, GRN and Goods Issue stay on one product; the settlement only splits the bottles sold. Sales value = Commercial bottles × Commercial rate + Domestic bottles × Domestic rate. Each settlement keeps the rate it used, so changing a rate later never changes a saved settlement.</p>
+                </details>
+            </div>
+        </section>
+
         {{-- GRN line column order --}}
         @if ($grnColumns)
             @php

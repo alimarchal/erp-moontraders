@@ -25,6 +25,7 @@
             'Selling price' => number_format($sell, 2),
             'Cost price' => number_format($cost, 2),
             'Expiry price' => number_format((float) $product->expiry_price, 2),
+            'Domestic selling price' => $product->domestic_selling_price !== null ? number_format((float) $product->domestic_selling_price, 2) : '—',
             'Reorder level' => number_format((float) $product->reorder_level, 2),
             'Powder product' => $product->is_powder ? 'Yes' : 'No',
         ],

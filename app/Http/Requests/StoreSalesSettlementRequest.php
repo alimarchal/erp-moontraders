@@ -152,6 +152,7 @@ class StoreSalesSettlementRequest extends FormRequest
             'items.*.batches.*.batch_code' => 'nullable|string|max:100',
             'items.*.batches.*.quantity_issued' => 'required|numeric|min:0',
             'items.*.batches.*.quantity_sold' => 'nullable|numeric|min:0',
+            'items.*.batches.*.quantity_sold_domestic' => 'nullable|numeric|min:0',
             'items.*.batches.*.quantity_returned' => 'nullable|numeric|min:0',
             'items.*.batches.*.quantity_shortage' => 'nullable|numeric|min:0',
             'items.*.batches.*.unit_cost' => 'required|numeric|min:0',

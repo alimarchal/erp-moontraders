@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
@@ -43,6 +44,13 @@ function fakeDayEndCommands(array $exitCodes = []): ArrayObject
 
     return $calls;
 }
+
+beforeEach(function () {
+    // The migration marks tonight as already started when it runs between 23:40 and 01:00, so the suite would
+    // depend on the hour it runs at. Every test starts from a day-end run that has never started.
+    DB::table('app_settings')->where('key', 'day_end.last_scheduled_for')->update(['value' => null]);
+    Cache::forget(AppSetting::CACHE_KEY);
+});
 
 function dayEndSuperAdmin(): User
 {

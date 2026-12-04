@@ -3,6 +3,7 @@
 use App\Models\CurrentStockByBatch;
 use App\Models\DailyInventorySnapshot;
 use App\Models\Product;
+use App\Models\ScheduledTask;
 use App\Models\StockAdjustment;
 use App\Models\StockBatch;
 use App\Models\StockMovement;
@@ -12,7 +13,6 @@ use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\Warehouse;
 use App\Notifications\SnapshotRebuildSkippedProducts;
-use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Notification;
 
 use function Pest\Laravel\assertDatabaseCount;
@@ -361,16 +361,12 @@ it('rebuilds the trailing --days window when no dates are given', function () {
     assertDatabaseCount('daily_inventory_snapshots', 6);
 });
 
-it('schedules the rolling rebuild nightly, after the snapshot job', function () {
-    $scheduled = collect(app(Schedule::class)->events())
-        ->filter(fn ($event) => str_contains($event->command ?? '', 'inventory:snapshots:rebuild'))
-        ->values();
+it('runs the rolling rebuild in the nightly day-end run, right after the snapshot job', function () {
+    $steps = ScheduledTask::query()->dayEnd()->get()->keyBy('catalog_key');
+    $keys = $steps->keys()->all();
 
-    expect($scheduled)->toHaveCount(1)
-        ->and($scheduled[0]->expression)->toBe('50 23 * * *')
-        ->and($scheduled[0]->command)->toContain('--days=90')
-        ->and($scheduled[0]->command)->toContain('--with-vans')
-        ->and($scheduled[0]->command)->toContain('--include-backdated=3');
+    expect(array_search('snapshot-rebuild', $keys))->toBe(array_search('inventory-snapshot', $keys) + 1)
+        ->and($steps['snapshot-rebuild']->commandLine())->toBe('inventory:snapshots:rebuild --days=90 --with-vans --include-backdated=3');
 });
 
 it('reaches back past the --days window to a document posted today with an old date', function () {

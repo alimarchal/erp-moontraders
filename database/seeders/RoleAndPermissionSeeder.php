@@ -21,6 +21,8 @@ class RoleAndPermissionSeeder extends Seeder
             'user' => ['list', 'create', 'edit', 'delete', 'bulk-update'],
             'role' => ['list', 'create', 'edit', 'delete', 'sync'],
             'permission' => ['list', 'create', 'edit', 'delete'],
+            // Settings → Day-end run: given to no role, only by hand
+            'day-end' => ['view', 'run', 'run-all', 'manage', 'add-step', 'delete-step', 'all-companies'],
 
             // Accounting
             'accounting' => ['view', 'manage', 'post', 'reverse'],
@@ -111,6 +113,10 @@ class RoleAndPermissionSeeder extends Seeder
         // Admin: Most things
         $adminRole = Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
         $adminRole->syncPermissions(array_filter($allPermissionNames, function ($name) {
+            if (str_starts_with($name, 'day-end-')) {
+                return false;
+            }
+
             return ! str_contains($name, 'delete')
                 || str_contains($name, 'journal-entry')
                 || str_starts_with($name, 'category-revenue-')

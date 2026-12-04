@@ -37,6 +37,7 @@ use App\Http\Controllers\CreditSalesReportController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\CurrentStockController;
 use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\DayEndRunController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeSalaryController;
 use App\Http\Controllers\ExpenseCategoryController;
@@ -798,6 +799,8 @@ Route::middleware(['auth:sanctum', config('jetstream.auth_session'), 'verified']
         Route::get('/', [SettingsController::class, 'index'])->name('settings.index');
         Route::get('appearance', [AppearanceController::class, 'edit'])->name('settings.appearance.edit');
         Route::put('appearance', [AppearanceController::class, 'update'])->name('settings.appearance.update');
+        Route::get('day-end', [DayEndRunController::class, 'index'])->name('settings.day-end.index');
+        Route::get('day-end/help', [DayEndRunController::class, 'help'])->name('settings.day-end.help');
 
         /* Accounting Configuration */
         Route::resource('account-types', AccountTypeController::class);

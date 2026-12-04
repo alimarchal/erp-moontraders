@@ -803,7 +803,7 @@ it('16. counts a cheque received and cleared on the same day once in Total colle
         ->and(matrixNet('1122'))->toBe(0.0);
 });
 
-it('17. still balances old data: per-cheque notes with no batch, and a cleared cheque with no cleared date', function () {
+it('17. still balances old data: per-cheque notes with no batch, and a cleared cheque with no cleared date on its status day', function () {
     $old = ($this->oldSettlement)($this->nestle);
     $perCheque = ($this->receive)($old, 7000, [
         'status' => 'cleared', 'cleared_date' => now()->toDateString(), 'cleared_via' => 'cash', 'cleared_amount' => 7000,
@@ -822,9 +822,11 @@ it('17. still balances old data: per-cheque notes with no batch, and a cleared c
         ->and(matrixRow($sheets['nestle']['denominations'], '1,000')[1])->toBe(2)
         ->and(matrixCashInHand($sheets['nestle']))->toBe(17000.0);
 
-    // The cheque with no cleared date is left off every sheet by design, so the 12th is not checked against 1121.
-    $twelfth = ($this->assertBalanced)('2026-11-12', ledger: false);
-    expect(matrixCashInHand($twelfth['all']))->toBe(0.0);
+    // A cheque cleared before the cleared date was kept is on the sheet of the day it was marked cleared, like its
+    // journal, so the 12th agrees with 1121. It has no note count, so it shows as cash not counted.
+    $twelfth = ($this->assertBalanced)('2026-11-12', counted: false);
+    expect(matrixCashInHand($twelfth['all']))->toBe(2500.0)
+        ->and(matrixRow($twelfth['nestle']['denominations'], 'Cash not counted')[2])->toBe('2,500.00');
 });
 
 it('18. leaves a draft settlement off the sheet', function () {

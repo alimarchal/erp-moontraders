@@ -215,6 +215,7 @@ class ProductController extends Controller implements HasMiddleware
             if ($userSupplierId = $this->getUserSupplierScope()) {
                 $payload['supplier_id'] = $userSupplierId;
             }
+            $payload = $this->keepDomesticRateOnlyForDualRateSupplier($payload);
             $payload['valuation_method'] = $payload['valuation_method'] ?? Product::VALUATION_METHODS[0];
             $payload['is_active'] = array_key_exists('is_active', $payload)
                 ? (bool) $payload['is_active']
@@ -316,6 +317,7 @@ class ProductController extends Controller implements HasMiddleware
             if ($userSupplierId = $this->getUserSupplierScope()) {
                 $payload['supplier_id'] = $userSupplierId;
             }
+            $payload = $this->keepDomesticRateOnlyForDualRateSupplier($payload, $product);
             $payload['valuation_method'] = $payload['valuation_method'] ?? $product->valuation_method;
             $payload['is_active'] = array_key_exists('is_active', $payload)
                 ? (bool) $payload['is_active']
@@ -558,6 +560,27 @@ class ProductController extends Controller implements HasMiddleware
             ->defaultSort('product_name');
     }
 
+    /**
+     * A Domestic selling price belongs only to products of a supplier that sells at
+     * Commercial and Domestic rates; for any other supplier it is cleared.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    protected function keepDomesticRateOnlyForDualRateSupplier(array $payload, ?Product $product = null): array
+    {
+        $supplierId = array_key_exists('supplier_id', $payload) ? $payload['supplier_id'] : $product?->supplier_id;
+
+        $supplierHasDomesticRate = $supplierId
+            && (bool) Supplier::query()->whereKey($supplierId)->value('has_domestic_rate');
+
+        if (! $supplierHasDomesticRate) {
+            $payload['domestic_selling_price'] = null;
+        }
+
+        return $payload;
+    }
+
     protected function supplierOptions()
     {
         $userSupplierId = $this->getUserSupplierScope();
@@ -565,7 +588,7 @@ class ProductController extends Controller implements HasMiddleware
         return Supplier::query()
             ->when($userSupplierId, fn ($q, $supplierId) => $q->where('id', $supplierId))
             ->orderBy('supplier_name')
-            ->get(['id', 'supplier_name']);
+            ->get(['id', 'supplier_name', 'has_domestic_rate']);
     }
 
     protected function categoryOptions()

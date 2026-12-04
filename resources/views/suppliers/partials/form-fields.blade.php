@@ -218,7 +218,7 @@
                     <li>
                         <label class="sp-row" for="has_domestic_rate">
                             <span class="sp-row-text"><span class="sp-row-title">Sells at a Commercial and a Domestic rate</span>
-                                <span class="sp-row-sub">Adds a “Domestic” box under Sold on each settlement line whose product has a Domestic rate.</span></span>
+                                <span class="sp-row-sub">Shows a “Domestic selling price” field on this supplier’s products, and a “Domestic” box under Sold on each settlement line whose product has that rate. Other suppliers never see either.</span></span>
                             <input type="hidden" name="has_domestic_rate" value="0">
                             <input id="has_domestic_rate" class="sp-switch" type="checkbox" role="switch" name="has_domestic_rate" value="1" @checked($checked('has_domestic_rate'))>
                         </label>

@@ -28,7 +28,7 @@ function domesticRateFixture(bool $supplierHasDomesticRate = true): array
 
     $supplier = Supplier::findOrFail($fx['issue']->supplier_id);
     $supplier->update(['has_domestic_rate' => $supplierHasDomesticRate]);
-    $fx['p']->update(['domestic_selling_price' => 20]);
+    $fx['p']->update(['supplier_id' => $supplier->id, 'domestic_selling_price' => 20]);
 
     return ['fx' => $fx, 'user' => User::factory()->create(['is_super_admin' => 'Yes']), 'supplier' => $supplier];
 }
@@ -201,13 +201,32 @@ it('keeps the Domestic selling price from the product form', function () {
     ['fx' => $fx] = domesticRateFixture();
     $product = $fx['p'];
 
-    $this->actingAs($admin)->get(route('products.edit', $product))->assertSuccessful()->assertSee('Domestic selling price', false);
+    $this->actingAs($admin)->get(route('products.edit', $product))->assertSuccessful()
+        ->assertSee('Domestic selling price', false)
+        ->assertDontSee('data-testid="product-domestic-rate" style="display:none;"', false);
 
     $payload = collect($product->only(['product_code', 'product_name', 'uom_id', 'valuation_method', 'unit_sell_price', 'cost_price']))
         ->merge(['uom_id' => Uom::factory()->create()->id, 'valuation_method' => 'FIFO', 'domestic_selling_price' => '22.50', 'is_active' => '1'])->all();
     $this->actingAs($admin)->put(route('products.update', $product), $payload)->assertSessionHasNoErrors();
 
     expect((float) $product->fresh()->domestic_selling_price)->toBe(22.5);
+});
+
+it('hides and clears the Domestic selling price for a supplier that sells at one rate', function () {
+    $admin = User::factory()->create(['is_super_admin' => 'Yes']);
+    ['fx' => $fx] = domesticRateFixture(supplierHasDomesticRate: false);
+    $product = $fx['p'];
+
+    $this->actingAs($admin)->get(route('products.edit', $product))->assertSuccessful()
+        ->assertSee('id="pf-domestic-field" data-testid="product-domestic-rate" style="display:none;"', false);
+    $this->actingAs($admin)->get(route('products.show', $product))->assertSuccessful()
+        ->assertDontSee('Domestic selling price');
+
+    $payload = collect($product->only(['product_code', 'product_name', 'unit_sell_price', 'cost_price']))
+        ->merge(['uom_id' => Uom::factory()->create()->id, 'valuation_method' => 'FIFO', 'domestic_selling_price' => '22.50', 'is_active' => '1'])->all();
+    $this->actingAs($admin)->put(route('products.update', $product), $payload)->assertSessionHasNoErrors();
+
+    expect($product->fresh()->domestic_selling_price)->toBeNull();
 });
 
 it('shows the Commercial and Domestic split on the settlement and its print sheet', function () {

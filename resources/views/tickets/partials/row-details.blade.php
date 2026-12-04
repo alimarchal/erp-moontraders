@@ -122,7 +122,7 @@
                     $supplier = is_numeric($data['supplier_id'] ?? null) ? ($lookups['suppliers'][(int) $data['supplier_id']] ?? null) : null;
                     $amounts = $ticket->type === TicketType::ClaimEntry
                         ? ['Amount' => $data['amount'] ?? null]
-                        : collect(['Invoice' => 'invoice_amount', 'Online' => 'online_amount', 'Expenses' => 'expenses_amount', 'Claim adjust' => 'claim_adjust_amount', '0.50%' => 'za_point_five_percent_amount', 'Opening' => 'opening_balance'])
+                        : collect(['Invoice' => 'invoice_amount', 'Online' => 'online_amount', 'Expenses' => 'expenses_amount', 'Claim adjust' => 'claim_adjust_amount', 'Bottle security' => 'bottle_security_amount', '0.50%' => 'za_point_five_percent_amount', 'Opening' => 'opening_balance'])
                             ->map(fn ($key) => $data[$key] ?? null)->filter(fn ($value) => is_numeric($value) && (float) $value != 0)->all();
                 @endphp
                 <div class="tk-det-line">

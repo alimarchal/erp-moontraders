@@ -202,7 +202,7 @@
                                     class="select2-supplier border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm mt-1 block w-full">
                                     <option value="">Select Supplier</option>
                                     @foreach ($suppliers as $supplier)
-                                        <option value="{{ $supplier->id }}" data-advance-tax-income="{{ $supplier->is_advance_tax_income ? 1 : 0 }}" {{ $settlement->goodsIssue->supplier_id == $supplier->id ? 'selected' : '' }}>
+                                        <option value="{{ $supplier->id }}" data-advance-tax-income="{{ $supplier->is_advance_tax_income ? 1 : 0 }}" data-bottle-security="{{ $supplier->has_bottle_security ? 1 : 0 }}" data-bottle-rate="{{ (float) $supplier->bottle_security_rate }}" {{ $settlement->goodsIssue->supplier_id == $supplier->id ? 'selected' : '' }}>
                                             {{ $supplier->supplier_name }}
                                         </option>
                                     @endforeach
@@ -529,6 +529,9 @@
                                     </div>
                                 </div>
                             </div>
+
+                            {{-- Empty Bottle Security (only for a supplier that takes it, e.g. Nestle 19L) --}}
+                            @include('sales-settlements.partials.bottle-security', ['bottleSecurityEntries' => $bottleSecuritiesDecoded])
 
                             {{-- ROW 2: Cash Detail | Expense Detail | Sales Summary --}}
                             <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
@@ -862,6 +865,12 @@
                                                         Collections (Net Sale + Recoveries)</td>
                                                     <td class="py-1 px-1 text-right font-bold text-xs text-blue-800"
                                                         id="summary_total_sale_display">0.00</td>
+                                                </tr>
+                                                <tr class="border-t border-gray-200" id="summary_bottle_security_row" style="display: none;">
+                                                    <td class="py-1 px-1 text-xs text-black">Add: Empty Bottle Security
+                                                        <div class="text-[10px] text-gray-600 italic">Owed to the supplier (2160), not sales</div></td>
+                                                    <td class="py-1 px-1 text-right font-semibold text-xs text-sky-700"
+                                                        id="summary_bottle_security_display">0.00</td>
                                                 </tr>
                                                 <tr class="border-t border-gray-200 bg-gray-50">
                                                     <td class="py-1 px-1 text-xs text-black">Expected Cash (Sales + Cash
@@ -1848,7 +1857,9 @@
                 // They do NOT reduce cash sales — only credit sales and direct bank transfers do.
                 const theoreticalCashSales = Math.round((netSale - creditSalesAmount - bankSalesAmount) * 100) / 100;
 
-                const expectedCashGross = theoreticalCashSales + recoveryCash + advanceTaxIncome;
+                // Empty bottle security (received less refunded) is cash the salesman holds for the supplier.
+                const bottleSecurityNet = typeof bottleSecurityNetFromForm === 'function' ? bottleSecurityNetFromForm() : 0;
+                const expectedCashGross = theoreticalCashSales + recoveryCash + advanceTaxIncome + bottleSecurityNet;
                 const totalDeductions = expenses;
                 // Payments a little above Net Sale (within Rs 5) are a rounding difference booked to Round Off, not cash.
                 const roundingExcess = Math.round((Math.abs(Math.min(theoreticalCashSales, 0)) - advanceTaxIncome) * 100) / 100;
@@ -1964,6 +1975,11 @@
                 if (returnValueDisplay) returnValueDisplay.textContent = formatPKR(returnValue);
                 if (shortageValueDisplay) shortageValueDisplay.textContent = formatPKR(shortageValue);
                 if (balanceDisplay) balanceDisplay.textContent = formatPKR(expectedCashGross);
+                const bottleSecurityRow = document.getElementById('summary_bottle_security_row');
+                if (bottleSecurityRow) {
+                    bottleSecurityRow.style.display = (typeof selectedSupplierBottleSecurity === 'function' && selectedSupplierBottleSecurity().enabled) ? '' : 'none';
+                    document.getElementById('summary_bottle_security_display').textContent = formatPKR(bottleSecurityNet);
+                }
                 if (expensesDisplay) expensesDisplay.textContent = formatPKR(totalDeductions);
                 if (netBalanceDisplay) netBalanceDisplay.textContent = formatPKR(expectedCashNet);
                 if (cashReceivedDisplay) cashReceivedDisplay.textContent = formatPKR(actualPhysicalCash);

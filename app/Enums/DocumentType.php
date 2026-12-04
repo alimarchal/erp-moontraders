@@ -15,6 +15,7 @@ enum DocumentType: string
     case Zd = 'ZD';
     case Mi = 'MI';
     case Ob = 'OB';
+    case Bs = 'BS';
 
     public function label(): string
     {
@@ -30,6 +31,7 @@ enum DocumentType: string
             self::Zd => 'Cash Discount/Rates Diff',
             self::Mi => 'Miscellaneous',
             self::Ob => 'Opening Balance',
+            self::Bs => 'Empty Bottle Security',
         };
     }
 
@@ -47,6 +49,7 @@ enum DocumentType: string
             self::Zd => 'bg-indigo-100 text-indigo-800',
             self::Mi => 'bg-gray-100 text-gray-800',
             self::Ob => 'bg-amber-100 text-amber-800',
+            self::Bs => 'bg-sky-100 text-sky-800',
         };
     }
 }

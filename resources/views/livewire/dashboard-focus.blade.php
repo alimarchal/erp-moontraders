@@ -148,6 +148,10 @@
         foreach ([['stock', 'Stock in hand'], ['credit', 'Market credit'], ['claims', 'Claims'], ['expiry', 'Expiry (AMR)'], ['ledger', 'Supplier ledger']] as [$key, $name]) {
             $invParts[] = ['name' => $name, 'value' => (float) ($inv['parts'][$key] ?? 0)];
         }
+        // Empty bottle security still owed to the supplier (minus); only suppliers that take one have it.
+        if ((float) ($inv['parts']['bottle_security'] ?? 0) != 0) {
+            $invParts[] = ['name' => 'Bottle security payable', 'value' => (float) $inv['parts']['bottle_security']];
+        }
     }
     $invMax = max(1, ...array_map(fn (array $p) => abs($p['value']), $invParts ?: [['value' => 1]]));
 

@@ -15,6 +15,11 @@ use Illuminate\Support\Facades\Log;
 
 class LedgerRegisterService
 {
+    /**
+     * Where the empty bottle security collected in settlements waits until its month-end BS entry.
+     */
+    public const BOTTLE_SECURITY_PAYABLE_CODE = '2160';
+
     public function __construct(
         private AccountingService $accountingService,
         private SupplierPaymentBankRegisterSync $bankRegisterSync,
@@ -211,6 +216,7 @@ class LedgerRegisterService
      *   expenses_amount → DR 5210 Admin Expenses        / CR 2111 Creditors
      *   za_amount       → DR 2111 Creditors             / CR 4240 ZA 0.5% Incentive Income
      *   claim_adjust    → DR 2111 Creditors             / CR 1112 Pending Claims Debtors
+     *   bottle_security → DR 2160 Empty Bottle Security Payable / CR 2111 Creditors
      *
      * An online amount is paid out of $bankAccount (an active bank account with a ledger); when none is given it
      * falls back to the bank account of 1171 HBL Main Account. The payment also gets its line in the Bank Register.
@@ -375,6 +381,19 @@ class LedgerRegisterService
                 $lines[] = ['account_id' => $accounts['pending_claims_debtors'], 'debit' => $absAmount, 'credit' => 0, 'description' => "Claim adjustment from {$supplierName}", 'cost_center_id' => 1];
                 $lines[] = ['account_id' => $accounts['creditors'], 'debit' => 0, 'credit' => $absAmount, 'description' => "Claim adjustment from {$supplierName}", 'cost_center_id' => 1];
             }
+        }
+
+        // bottle_security_amount (document type BS): the month's empty bottle security that salesmen
+        // collected for this supplier moves from Empty Bottle Security Payable to Creditors.
+        // DR Empty Bottle Security Payable / CR Creditors
+        if ((float) $entry->bottle_security_amount > 0) {
+            $bottleSecurityPayable = ChartOfAccount::where('account_code', self::BOTTLE_SECURITY_PAYABLE_CODE)->value('id');
+            if (! $bottleSecurityPayable) {
+                throw new \Exception('Missing GL account: '.self::BOTTLE_SECURITY_PAYABLE_CODE.' Empty Bottle Security Payable. Run php artisan migrate.');
+            }
+
+            $lines[] = ['account_id' => $bottleSecurityPayable, 'debit' => (float) $entry->bottle_security_amount, 'credit' => 0, 'description' => "Empty bottle security collected for {$supplierName}", 'cost_center_id' => 1];
+            $lines[] = ['account_id' => $accounts['creditors'], 'debit' => 0, 'credit' => (float) $entry->bottle_security_amount, 'description' => "Empty bottle security payable to {$supplierName}", 'cost_center_id' => 1];
         }
 
         if (empty($lines)) {

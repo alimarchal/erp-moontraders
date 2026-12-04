@@ -30,6 +30,7 @@ class UpdateLedgerRegisterRequest extends FormRequest
             'expenses_amount' => 'nullable|numeric|min:0',
             'za_point_five_percent_amount' => 'nullable|numeric|min:0',
             'claim_adjust_amount' => 'nullable|numeric|min:0',
+            'bottle_security_amount' => 'nullable|numeric|min:0',
             'remarks' => 'nullable|string|max:1000',
         ];
     }
@@ -55,6 +56,7 @@ class UpdateLedgerRegisterRequest extends FormRequest
             'expenses_amount' => $this->expenses_amount ?: 0,
             'za_point_five_percent_amount' => $this->za_point_five_percent_amount ?: 0,
             'claim_adjust_amount' => $this->claim_adjust_amount ?: 0,
+            'bottle_security_amount' => $this->bottle_security_amount ?: 0,
         ]);
     }
 }

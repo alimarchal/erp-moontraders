@@ -52,7 +52,7 @@ class DailyBusinessSummaryService
      *     total_sales_mtd: float,
      *     categories: Collection<int, object{name: string, amount: float}>,
      *     category_groups: array<string, float>,
-     *     investment: array{powder_expiry: float, liquid_expiry: float, claims: float, stock: float, credit: float, ledger: float, total: float},
+     *     investment: array{powder_expiry: float, liquid_expiry: float, claims: float, stock: float, credit: float, ledger: float, bottle_security: float, total: float},
      *     tts: array{tts_received: float, promo_received: float, total_received: float, tts_passed: float, promo_passed: float, total_passed: float, percentage_passed: float, balance: float},
      *     salesmen: Collection<int, object>,
      *     totals: array{sales: float, percentage: float, scheme: float, discount: float, expiry_liquid: float, expiry_powder: float, credit: float, cash: float}
@@ -81,6 +81,7 @@ class DailyBusinessSummaryService
             'stock' => $this->investment->getStockAmount($supplierId, $date),
             'credit' => $totals['credit'],
             'ledger' => $this->investment->getLedgerAmount($supplierId, $date),
+            'bottle_security' => 0.0 - $this->investment->getBottleSecurityPayable($supplierId, $date),
         ];
         $investment['total'] = array_sum($investment);
 

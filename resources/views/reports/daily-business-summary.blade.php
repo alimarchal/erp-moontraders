@@ -331,6 +331,10 @@
                 'Credit Amount' => $investment['credit'],
                 'Ledger Amount' => $investment['ledger'],
             ];
+            // Empty bottle security still owed to the supplier (Nestle 19L); shown only when there is some.
+            if ((float) ($investment['bottle_security'] ?? 0) != 0) {
+                $investmentRows['Bottle Security Payable'] = $investment['bottle_security'];
+            }
             $salesmanColumns = $allCompanies ? 11 : 10;
             $ledgerUrl = ! $allCompanies && $supplierId && auth()->user()->can('report-audit-ledger-register')
                 ? route('reports.supplier-ledger-register.index', ['filter' => ['supplier_id' => $supplierId, 'date_from' => $report['month_start'], 'date_to' => $date]])

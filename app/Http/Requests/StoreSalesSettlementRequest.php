@@ -33,6 +33,7 @@ class StoreSalesSettlementRequest extends FormRequest
             'recoveries_entries',
             'bank_slips',
             'percentage_expenses',
+            'bottle_securities',
         ];
 
         foreach ($jsonFields as $field) {
@@ -41,6 +42,13 @@ class StoreSalesSettlementRequest extends FormRequest
                     $field => json_decode($this->$field, true),
                 ]);
             }
+        }
+
+        // An empty bottle security line with no bottles is ignored, like an empty expense line.
+        if (is_array($this->bottle_securities)) {
+            $this->merge([
+                'bottle_securities' => array_values(array_filter($this->bottle_securities, fn ($entry) => is_array($entry) && (int) ($entry['bottles'] ?? 0) !== 0)),
+            ]);
         }
 
         // A "New Expense" line that was added but left empty (no account, no amount) is ignored.
@@ -86,6 +94,10 @@ class StoreSalesSettlementRequest extends FormRequest
             'bank_transfers.*.bank_account_id.exists' => 'Bank transfer :position has an invalid bank account. Please select it again.',
             'bank_slips.*.bank_account_id.required_with' => 'Bank slip :position needs a bank account.',
             'bank_slips.*.bank_account_id.exists' => 'Bank slip :position has an invalid bank account. Please select it again.',
+            'bottle_securities.*.bottles.min' => 'Bottle security line :position needs at least one bottle.',
+            'bottle_securities.*.bottles.integer' => 'Bottle security line :position: bottles must be a whole number.',
+            'bottle_securities.*.rate.gt' => 'Bottle security line :position needs a security rate above zero.',
+            'bottle_securities.*.entry_type.in' => 'Bottle security line :position must be "Received" or "Refunded".',
             'attachment_files.*.mimes' => 'Attachments must be a PDF, JPG, PNG or WEBP file.',
             'attachment_files.*.max' => 'An attachment is larger than the allowed size.',
             'attachment_files.*.uploaded' => 'An attachment could not be uploaded. Please try a smaller file.',
@@ -158,6 +170,13 @@ class StoreSalesSettlementRequest extends FormRequest
             'advance_taxes.*.tax_amount' => 'required_with:advance_taxes|numeric|min:0',
             'advance_taxes.*.invoice_number' => 'nullable|string|max:100',
             'advance_taxes.*.notes' => 'nullable|string',
+
+            'bottle_securities' => 'nullable|array',
+            'bottle_securities.*.customer_id' => 'nullable|exists:customers,id',
+            'bottle_securities.*.entry_type' => 'required|in:received,refunded',
+            'bottle_securities.*.bottles' => 'required|integer|min:1|max:100000',
+            'bottle_securities.*.rate' => 'required|numeric|gt:0|max:9999999',
+            'bottle_securities.*.notes' => 'nullable|string|max:255',
 
             'amr_powders' => 'nullable|array',
             'amr_powders.*.product_id' => 'required_with:amr_powders|exists:products,id',

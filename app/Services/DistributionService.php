@@ -1076,6 +1076,7 @@ class DistributionService
                 'expenses.expenseAccount',
                 'advanceTaxes',
                 'advanceTaxIncomes.customer',
+                'bottleSecurities.customer',
                 'bankSlips.bankAccount.chartOfAccount',
             ]);
 
@@ -1378,14 +1379,38 @@ class DistributionService
                 }
             }
 
+            // 6b. Empty bottle security (Nestle 19L). The customer's security is the supplier's money, not a
+            // sale and not income: received  Dr Salesman Clearing / Cr 2160 Empty Bottle Security Payable,
+            // refunded Dr 2160 / Cr Salesman Clearing. The month-end BS ledger entry clears 2160 to Creditors.
+            foreach ($settlement->bottleSecurities as $bottleSecurity) {
+                if ((float) $bottleSecurity->amount <= 0) {
+                    continue;
+                }
+
+                $customerName = $bottleSecurity->customer?->customer_name ?? 'Walk-in';
+                $bottleLabel = "{$bottleSecurity->bottles} x ".number_format((float) $bottleSecurity->rate, 2);
+
+                if ($bottleSecurity->isRefund()) {
+                    $description = "Empty Bottle Security Refunded ({$bottleLabel}) to {$customerName} - {$employeeLabel} - {$settlementReference}";
+                    $addLine($accounts['bottle_security_payable']->id, (float) $bottleSecurity->amount, 0, $description);
+                    $addLine($accounts['salesman_clearing']->id, 0, (float) $bottleSecurity->amount, $description);
+                } else {
+                    $description = "Empty Bottle Security Received ({$bottleLabel}) from {$customerName} - {$employeeLabel} - {$settlementReference}";
+                    $addLine($accounts['salesman_clearing']->id, (float) $bottleSecurity->amount, 0, $description);
+                    $addLine($accounts['bottle_security_payable']->id, 0, (float) $bottleSecurity->amount, $description);
+                }
+            }
+
             // 7. Cash Shortage / Excess Adjustment
             // This ensures the Salesman Clearing Account (1123) matches the actual physical cash submitted
             // For flagged suppliers, advance tax income increases expected
             // cash while the 1161 UI row is excluded from persisted expenses.
+            // Bottle security received (less refunded) is cash the salesman holds for the supplier.
             $advanceTaxIncomeTotal = $settlement->supplier?->is_advance_tax_income
                 ? (float) $settlement->advanceTaxIncomes->sum('tax_amount')
                 : 0.0;
-            $expectedClearingBalance = $cashSalesAmount + $paymentRounding + $totalCashRecoveries + $advanceTaxIncomeTotal - $settlement->expenses->sum('amount');
+            $bottleSecurityNet = $settlement->netBottleSecurity();
+            $expectedClearingBalance = $cashSalesAmount + $paymentRounding + $totalCashRecoveries + $advanceTaxIncomeTotal + $bottleSecurityNet - $settlement->expenses->sum('amount');
             $actualPhysicalCash = (float) $settlement->cash_collected;
             $bankSlipsTotal = $settlement->bankSlips->sum('amount');
 
@@ -1645,6 +1670,7 @@ class DistributionService
             'misc_expense' => ChartOfAccount::where('account_code', '5213')->first(),
             'round_off' => ChartOfAccount::where('account_code', '5271')->first(),
             'excess_income' => ChartOfAccount::where('account_code', '4250')->first(),
+            'bottle_security_payable' => ChartOfAccount::where('account_code', LedgerRegisterService::BOTTLE_SECURITY_PAYABLE_CODE)->first(),
         ];
     }
 
@@ -1699,6 +1725,7 @@ class DistributionService
             'cashDenominations',
             'supplier',
             'advanceTaxIncomes',
+            'bottleSecurities',
         ]);
 
         // Recalculate cash_sales_amount from child records (never trust the stored value)
@@ -1728,7 +1755,12 @@ class DistributionService
         // A small payment excess over the goods sold is a rounding difference booked to Round Off, so it is
         // not part of the cash the salesman is expected to hand over.
         $paymentRounding = SalesSettlement::paymentRounding($cashSalesAmount, $advanceTaxIncomeTotal);
-        $expectedClearingBalance = $cashSalesAmount + $paymentRounding + $totalCashRecoveries + $advanceTaxIncomeTotal - $totalExpenses;
+        // Empty bottle security received (less refunded) is cash the salesman holds for the supplier.
+        $bottleSecurityNet = $settlement->netBottleSecurity();
+        if ($settlement->bottleSecurities->isNotEmpty() && ! ChartOfAccount::where('account_code', LedgerRegisterService::BOTTLE_SECURITY_PAYABLE_CODE)->exists()) {
+            throw new \RuntimeException('Cannot post: the Empty Bottle Security Payable account ('.LedgerRegisterService::BOTTLE_SECURITY_PAYABLE_CODE.') is missing. Run php artisan migrate.');
+        }
+        $expectedClearingBalance = $cashSalesAmount + $paymentRounding + $totalCashRecoveries + $advanceTaxIncomeTotal + $bottleSecurityNet - $totalExpenses;
         // Cheques are cash-equivalents submitted by the salesman, included on the submission side
         $totalSubmitted = $actualPhysicalCash + $bankSlipsTotal + $chequeAmount;
         $shortExcess = round($totalSubmitted - $expectedClearingBalance, 2);

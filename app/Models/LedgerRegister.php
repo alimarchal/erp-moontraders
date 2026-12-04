@@ -28,6 +28,7 @@ class LedgerRegister extends Model
         'expenses_amount',
         'za_point_five_percent_amount',
         'claim_adjust_amount',
+        'bottle_security_amount',
         'balance',
         'remarks',
         'posted_at',
@@ -51,10 +52,17 @@ class LedgerRegister extends Model
             'expenses_amount' => 'decimal:2',
             'za_point_five_percent_amount' => 'decimal:2',
             'claim_adjust_amount' => 'decimal:2',
+            'bottle_security_amount' => 'decimal:2',
             'balance' => 'decimal:2',
             'posted_at' => 'datetime',
         ];
     }
+
+    /**
+     * How one entry moves the supplier ledger balance, as SQL over supplier_ledger_registers. Every
+     * report, the dashboard and the Investment Summary use this so they always agree.
+     */
+    public const BALANCE_EXPRESSION = 'opening_balance + online_amount - invoice_amount - expenses_amount + za_point_five_percent_amount + claim_adjust_amount - bottle_security_amount';
 
     public function isPosted(): bool
     {
@@ -126,7 +134,8 @@ class LedgerRegister extends Model
                 - (float) $entry->invoice_amount
                 - (float) $entry->expenses_amount
                 + (float) $entry->za_point_five_percent_amount
-                + (float) $entry->claim_adjust_amount;
+                + (float) $entry->claim_adjust_amount
+                - (float) $entry->bottle_security_amount;
 
             if ((float) $entry->balance !== round($runningBalance, 2)) {
                 $entry->updateQuietly(['balance' => round($runningBalance, 2)]);

@@ -19,6 +19,7 @@ use App\Models\SalesSettlementAmrLiquid;
 use App\Models\SalesSettlementAmrPowder;
 use App\Models\SalesSettlementBankSlip;
 use App\Models\SalesSettlementBankTransfer;
+use App\Models\SalesSettlementBottleSecurity;
 use App\Models\SalesSettlementCashDenomination;
 use App\Models\SalesSettlementCheque;
 use App\Models\SalesSettlementCreditSale;
@@ -429,7 +430,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
                     return $query->where('id', $userSupplierId);
                 })
                 ->orderBy('supplier_name')
-                ->get(['id', 'supplier_name', 'is_advance_tax_income']),
+                ->get(['id', 'supplier_name', 'is_advance_tax_income', 'has_bottle_security', 'bottle_security_rate']),
             'customers' => Customer::where('is_active', true)
                 ->orderBy('customer_name')
                 ->get(['id', 'customer_code', 'customer_name']),
@@ -811,6 +812,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
             'customerEmployeeTransactions.account.employee',
             'advanceTaxes.customer',
             'advanceTaxIncomes.customer',
+            'bottleSecurities.customer',
             'expenses.expenseAccount',
             'cheques.bankAccount',
             'creditSales.customer',
@@ -936,6 +938,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
             'bankTransfers.bankAccount',
             'advanceTaxes.customer',
             'advanceTaxIncomes.customer',
+            'bottleSecurities.customer',
             'amrPowders.product',
             'amrLiquids.product',
             'percentageExpenses.customer',
@@ -1038,6 +1041,15 @@ class SalesSettlementController extends Controller implements HasMiddleware
             'invoice_number' => $tax->invoice_number,
         ]);
 
+        $bottleSecuritiesDecoded = $salesSettlement->bottleSecurities->map(fn ($entry) => [
+            'customer_id' => $entry->customer_id,
+            'customer_name' => $entry->customer?->customer_name,
+            'entry_type' => $entry->entry_type,
+            'bottles' => (int) $entry->bottles,
+            'rate' => (float) $entry->rate,
+            'notes' => $entry->notes,
+        ])->values();
+
         $amrPowdersDecoded = $salesSettlement->amrPowders->map(fn ($p) => [
             'product_id' => $p->product_id,
             'product_name' => $p->product?->product_name ?? 'Unknown',
@@ -1098,7 +1110,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
                     return $query->where('id', $userSupplierId);
                 })
                 ->orderBy('supplier_name')
-                ->get(['id', 'supplier_name', 'is_advance_tax_income']),
+                ->get(['id', 'supplier_name', 'is_advance_tax_income', 'has_bottle_security', 'bottle_security_rate']),
             'expenseAccounts' => $expenseAccounts,
             'customers' => $customers,
             'bankAccounts' => BankAccount::where('is_active', true)
@@ -1120,6 +1132,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
             'bankSlipsDecoded' => $bankSlipsDecoded,
             'chequesDecoded' => $chequesDecoded,
             'advanceTaxesDecoded' => $advanceTaxesDecoded,
+            'bottleSecuritiesDecoded' => $bottleSecuritiesDecoded,
             'amrPowdersDecoded' => $amrPowdersDecoded,
             'amrLiquidsDecoded' => $amrLiquidsDecoded,
             'percentageExpensesDecoded' => $percentageExpensesDecoded,
@@ -1318,6 +1331,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
             $salesSettlement->creditSales()->forceDelete();
             $salesSettlement->advanceTaxes()->forceDelete();
             $salesSettlement->advanceTaxIncomes()->forceDelete();
+            $salesSettlement->bottleSecurities()->delete();
             $salesSettlement->percentageExpenses()->forceDelete();
             $salesSettlement->expenses()->forceDelete();
             $salesSettlement->bankTransfers()->forceDelete();
@@ -1671,6 +1685,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
         $settlement->cheques()->delete();
         $settlement->advanceTaxes()->delete();
         $settlement->advanceTaxIncomes()->delete();
+        $settlement->bottleSecurities()->delete();
         $settlement->amrPowders()->delete();
         $settlement->amrLiquids()->delete();
         $settlement->percentageExpenses()->delete();
@@ -1830,6 +1845,26 @@ class SalesSettlementController extends Controller implements HasMiddleware
                     'tax_amount' => $advanceTax['tax_amount'],
                     'invoice_number' => $advanceTaxNumbers[$index],
                     'notes' => $advanceTax['notes'] ?? null,
+                ]);
+            }
+        }
+
+        // Empty bottle security (Nestle 19L): kept only for a supplier that takes it. The amount is
+        // always bottles x rate worked out here, never a total sent by the browser.
+        if (! empty($request->bottle_securities) && is_array($request->bottle_securities)
+            && $this->supplierHasBottleSecurity((int) $settlement->supplier_id)) {
+            foreach ($request->bottle_securities as $bottleSecurity) {
+                $bottles = (int) $bottleSecurity['bottles'];
+                $rate = round((float) $bottleSecurity['rate'], 2);
+
+                SalesSettlementBottleSecurity::create([
+                    'sales_settlement_id' => $settlement->id,
+                    'customer_id' => $bottleSecurity['customer_id'] ?? null,
+                    'entry_type' => $bottleSecurity['entry_type'] ?? SalesSettlementBottleSecurity::TYPE_RECEIVED,
+                    'bottles' => $bottles,
+                    'rate' => $rate,
+                    'amount' => round($bottles * $rate, 2),
+                    'notes' => $bottleSecurity['notes'] ?? null,
                 ]);
             }
         }
@@ -2123,6 +2158,15 @@ class SalesSettlementController extends Controller implements HasMiddleware
         // Supplier flag keeps this behavior configurable and avoids hardcoding
         // Kausar-specific logic into settlement calculations.
         return (bool) Supplier::whereKey($supplierId)->value('is_advance_tax_income');
+    }
+
+    private function supplierHasBottleSecurity(?int $supplierId): bool
+    {
+        if (! $supplierId) {
+            return false;
+        }
+
+        return (bool) Supplier::whereKey($supplierId)->value('has_bottle_security');
     }
 
     public function post(Request $request, SalesSettlement $salesSettlement)

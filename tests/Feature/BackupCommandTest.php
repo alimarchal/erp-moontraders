@@ -1,6 +1,7 @@
 <?php
 
-use Illuminate\Console\Scheduling\Schedule;
+use App\Models\ScheduledTask;
+use App\Services\DayEnd\DayEndRunner;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
@@ -33,14 +34,10 @@ it('stores the backup zip on the google disk', function () {
         ->and(collect($files)->first())->toEndWith('.zip');
 })->skip('Skipped: mysqldump not available in CI environment');
 
-it('schedules backup:run --only-db only at 23:40', function () {
-    $scheduled = collect(app(Schedule::class)->events())
-        ->filter(fn ($e) => str_contains($e->command ?? '', 'backup:run'))
-        ->values();
+it('runs backup:run --only-db as the first step of the 23:40 day-end run', function () {
+    $first = ScheduledTask::query()->dayEnd()->first();
 
-    expect($scheduled)->toHaveCount(1);
-
-    $times = $scheduled->map(fn ($e) => $e->expression)->values();
-
-    expect($times[0])->toBe('40 23 * * *');
+    expect($first->catalog_key)->toBe('backup')
+        ->and($first->commandLine())->toBe('backup:run --only-db')
+        ->and(DayEndRunner::dayEndTime())->toBe('23:40');
 });

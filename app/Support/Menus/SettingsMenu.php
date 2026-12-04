@@ -54,7 +54,7 @@ class SettingsMenu extends Menu
      */
     public const APPLE_CATEGORIES = [
         ['key' => 'access', 'name' => 'Company & access', 'blurb' => 'Companies, users, roles and permissions, and how the pages look.', 'color' => '#636366', 'icon' => 'shield',
-            'ids' => ['companies', 'users', 'roles', 'permissions', 'appearance']],
+            'ids' => ['companies', 'users', 'roles', 'permissions', 'appearance', 'day-end-run']],
         ['key' => 'parties', 'name' => 'Customers & suppliers', 'blurb' => 'Who you sell to and buy from, and their opening balances.', 'color' => '#ff375f', 'icon' => 'users',
             'ids' => ['customers', 'suppliers', 'opening-balances', 'investment-balances']],
         ['key' => 'products', 'name' => 'Products & stock', 'blurb' => 'Products, categories, units, promotions and warehouses.', 'color' => '#5e5ce6', 'icon' => 'cube',
@@ -88,6 +88,7 @@ class SettingsMenu extends Menu
                     ['label' => 'Roles', 'description' => 'Groups of permissions', 'url' => route('roles.index'), 'permission' => 'role-list', 'icon' => 'shield', 'count' => fn (): int => Role::count(), 'keywords' => 'access levels'],
                     ['label' => 'Permissions', 'description' => 'Fine-grained access control', 'url' => route('permissions.index'), 'permission' => 'permission-list', 'icon' => 'key', 'count' => fn (): int => Permission::count()],
                     ['label' => 'Appearance', 'description' => 'Choose the layout of the dashboard, Settings, Reports and GRNs', 'url' => route('settings.appearance.edit'), 'permission' => 'manage-appearance', 'icon' => 'swatch', 'keywords' => 'layout look'],
+                    ['label' => 'Day-end run', 'description' => 'Nightly jobs: times, run now, history', 'url' => route('settings.day-end.index'), 'permission' => 'day-end-view', 'icon' => 'clock', 'keywords' => 'end of day nightly schedule cron backup snapshot rebuild'],
                 ],
             ],
             [

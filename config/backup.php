@@ -162,12 +162,10 @@ return [
             'filename_prefix' => '',
 
             /*
-             * The disk names on which the backups will be stored.
+             * The disk names on which the backups will be stored. BACKUP_DISKS (comma separated) lets a
+             * machine without Google Drive credentials, such as a developer's, back up locally only.
              */
-            'disks' => [
-                'backup',
-                'google',
-            ],
+            'disks' => array_values(array_filter(array_map('trim', explode(',', (string) env('BACKUP_DISKS', 'backup,google'))))),
 
             /*
              * Determines whether to allow backups to continue when some targets fail instead of failing completely.

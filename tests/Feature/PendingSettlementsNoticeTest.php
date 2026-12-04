@@ -2,10 +2,9 @@
 
 use App\Models\GoodsIssue;
 use App\Models\SalesSettlement;
+use App\Models\ScheduledTask;
 use App\Models\User;
 use App\Notifications\PendingSettlementsNotice;
-use Illuminate\Console\Scheduling\Event;
-use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
@@ -106,8 +105,8 @@ it('writes the notice right to left in Urdu, with a link to open the settlement'
 });
 
 it('runs every morning at seven', function () {
-    $notice = collect(app(Schedule::class)->events())
-        ->first(fn (Event $event) => str_contains($event->command, 'settlements:notify-pending'));
+    $notice = ScheduledTask::query()->ownTime()->where('catalog_key', 'notify-pending')->sole();
 
-    expect($notice->expression)->toBe('0 7 * * *');
+    expect($notice->run_time)->toBe('07:00')
+        ->and($notice->commandLine())->toBe('settlements:notify-pending');
 });

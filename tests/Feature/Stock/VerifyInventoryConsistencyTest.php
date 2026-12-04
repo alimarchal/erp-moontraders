@@ -5,6 +5,7 @@ use App\Models\CurrentStockByBatch;
 use App\Models\GoodsReceiptNote;
 use App\Models\GoodsReceiptNoteItem;
 use App\Models\Product;
+use App\Models\ScheduledTask;
 use App\Models\StockBatch;
 use App\Models\StockMovement;
 use App\Models\StockValuationLayer;
@@ -13,7 +14,6 @@ use App\Models\Uom;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Notifications\InventoryConsistencyMismatch;
-use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Notification;
 
 beforeEach(function () {
@@ -230,10 +230,8 @@ it('leaves a split batch alone when neither layer is linked to a grn item', func
     expect(StockValuationLayer::where('stock_batch_id', $this->batch->id)->count())->toBe(2);
 });
 
-test('the nightly schedule runs the check after the snapshot rebuild', function () {
-    $events = collect(app(Schedule::class)->events())
-        ->filter(fn ($event) => str_contains($event->command ?? '', 'inventory:verify-consistency'));
+test('the nightly day-end run does the check after the snapshot rebuild', function () {
+    $keys = ScheduledTask::query()->dayEnd()->pluck('catalog_key')->all();
 
-    expect($events)->toHaveCount(1)
-        ->and($events->first()->expression)->toBe('55 23 * * *');
+    expect(array_search('verify-consistency', $keys))->toBeGreaterThan(array_search('snapshot-rebuild', $keys));
 });

@@ -13,6 +13,9 @@ use App\Models\User;
 use Spatie\Permission\Models\Permission;
 
 beforeEach(function () {
+    // Balances below are dated 2026-01-15 and the period opened for posting is the current year, so today is fixed in 2026.
+    $this->travelTo('2026-11-15 10:00:00');
+
     Permission::firstOrCreate(['name' => 'report-audit-opening-customer-balance', 'guard_name' => 'web']);
     Permission::firstOrCreate(['name' => 'opening-customer-balance-list', 'guard_name' => 'web']);
     Permission::firstOrCreate(['name' => 'opening-customer-balance-create', 'guard_name' => 'web']);

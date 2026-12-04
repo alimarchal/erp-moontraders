@@ -49,7 +49,7 @@
                         <ul>
                             <li><b>تاریخ</b> سیٹلمنٹ کی تاریخ ہے۔ چیک کلیئرنگ اس دن کی گنی جاتی ہے جس دن چیک کلیئر ہوا۔</li>
                             <li>صرف <span class="en">Posted</span> سیٹلمنٹ گنی جاتی ہیں۔ ڈرافٹ سیٹلمنٹ رپورٹ میں نہیں آتی۔</li>
-                            <li><b>عہدہ</b> (پہلے سے <span class="en">Salesman</span>) اور <b>سیلز مین</b> کا فلٹر سیٹلمنٹ والے ٹیبلوں کو چھوٹا کرتا ہے۔</li>
+                            <li><b>عہدہ</b> (پہلے سے <span class="en">All Designations</span>، یعنی کیش باکس کا پورا کیش: <span class="en">Salesman</span>، <span class="en">MTF</span>، <span class="en">RTF</span> وغیرہ سب) اور <b>سیلز مین</b> کا فلٹر سیٹلمنٹ والے ٹیبلوں کو چھوٹا کرتا ہے۔</li>
                             <li>ایک کمپنی کی رقم وہی ہے جو <span class="en">All Companies</span> میں اسی کمپنی کی لائن میں ہے۔</li>
                             <li>سکرین، پرنٹ (<span class="en">Ctrl/Cmd+P</span>) اور <span class="en">PDF</span> میں ایک ہی شیٹ آتی ہے۔</li>
                         </ul>
@@ -63,8 +63,8 @@
                             <tr><td><span class="en">1 - Collection by Distribution</span></td><td>ہر کمپنی کی ایک لائن، ایک ہی ٹیبل میں: <span class="en">Cash</span>، <span class="en">Cheque clearing</span>، <span class="en">Bank slips</span>، <span class="en">Online</span>، <span class="en">Cheques received</span>، <span class="en">Cleared into bank</span> اور <span class="en">Total</span>۔ ٹوٹل = کیش + بینک سلپ + آن لائن + اس دن کی سیٹلمنٹ میں ملے چیک۔ جو چیک بینک نے کلیئر کیے ان سے کیش واپس نہیں آیا، اس لیے وہ ٹوٹل میں نہیں جڑتے، الگ کالم میں آتے ہیں۔</td></tr>
                             <tr><td><span class="en">2 - Bank Slip Details</span></td><td>کمپنی اور سیلز مین کی لائن، اور ہر بینک اکاؤنٹ کا الگ کالم۔ دو اکاؤنٹ استعمال کرنے والے سیلز مین کی رقم دونوں کالموں میں آتی ہے۔</td></tr>
                             <tr><td><span class="en">3 - Cash Denominations</span></td><td>نوٹ اندر (<span class="en">Notes in</span>)، نوٹ باہر (<span class="en">Notes out</span>) اور نیٹ۔ اگلے حصے دیکھیں۔</td></tr>
-                            <tr><td><span class="en">4 - Expenses</span></td><td>اس دن نقد نکلی ہوئی رقم: کیش اور ایڈوانس واؤچر، دکانداروں کو کیش ادائیگی اور کیش تنخواہ۔ کسی دوسرے دن ریورس ہونے والا واؤچر اسی ریورس کے دن <span class="en">Returned: …</span> کی منفی لائن بن کر آتا ہے۔</td></tr>
-                            <tr><td><span class="en">5 - Cash Summary</span></td><td>دن کا حساب: نوٹ اور سکے + چیک کلیئرنگ = موصول کیش؛ اس میں سے نکلی رقم گھٹا کر <span class="en">Cash in hand</span>؛ پھر بینک سلپ، آن لائن، چیک اور آخر میں کل کلیکشن۔ واؤچر کی لائن کا نام <span class="en">net of returned</span> ہے، یعنی واپس آئی رقم اس میں سے پہلے ہی کم ہے۔</td></tr>
+                            <tr><td><span class="en">4 - Expenses</span></td><td>اس دن نقد نکلی ہوئی رقم: کیش اور ایڈوانس واؤچر، دکانداروں کو کیش ادائیگی، کیش تنخواہ، اور پوسٹ شدہ <span class="en">Expense Detail</span> (مہینے کے آخر کی تنخواہ، فیول، وین ورک وغیرہ، جو کیش 1121 سے جاتے ہیں)۔ کسی دوسرے دن ریورس ہونے والا واؤچر اسی ریورس کے دن <span class="en">Returned: …</span> کی منفی لائن بن کر آتا ہے۔</td></tr>
+                            <tr><td><span class="en">5 - Cash Summary</span></td><td>دن کا حساب: نوٹ اور سکے + چیک کلیئرنگ = موصول کیش؛ اس میں سے نکلی رقم گھٹا کر <span class="en">Cash in hand</span>؛ پھر بینک سلپ، آن لائن، چیک اور آخر میں کل کلیکشن۔ واؤچر کی لائن کا نام <span class="en">net of returned</span> ہے، یعنی واپس آئی رقم اس میں سے پہلے ہی کم ہے۔ <span class="en">All Companies</span> میں، بغیر عہدہ اور سیلز مین کے فلٹر کے، آخر میں دو جانچ کی لائنیں آتی ہیں: <span class="en">Cash ledger 1121</span> کا اس دن کا نیٹ، اور <span class="en">difference</span> جو <b>0.00</b> ہونا چاہیے۔ فرق ہو تو اس دن کیش کھاتے میں کوئی ایسی انٹری ہے جو رجسٹر میں نہیں (مثلاً ہاتھ سے بنایا جرنل)، یا کسی سیٹلمنٹ کا جرنل کسی اور تاریخ پر ہے۔</td></tr>
                             <tr><td><span class="en">6 - Salesman-wise Detail</span></td><td>صرف ایک کمپنی کے لیے: ہر سیلز مین کا کیش، سلپ، ٹرانسفر اور چیک۔</td></tr>
                         </table>
                     </section>
@@ -93,7 +93,7 @@
                             <tr><th>لائن</th><th>مطلب</th></tr>
                             <tr><td><span class="en">Coins</span></td><td><b>صفر ہو تو یہ چاروں لائنیں چھپ جاتی ہیں؛ غیر صفر (منفی بھی) ہو تو دکھتی ہیں۔</b> سیٹلمنٹ میں گنے ہوئے سکے؛ نوٹوں کی طرح اندر، باہر اور نیٹ میں جاتے ہیں۔</td></tr>
                             <tr><td><span class="en">Group clearing (other salesmen)</span></td><td>جب ایک ہی گروپ میں کئی سیلز مین کے چیک کلیئر ہوں تو نوٹ ایک بار، پورے گروپ کے ساتھ گنے جاتے ہیں۔ اگر رپورٹ میں صرف ایک سیلز مین ہو تو اس کے حصے کی رقم اس لائن میں آتی ہے، کیونکہ نوٹ دوسروں کے ساتھ گنے گئے تھے۔</td></tr>
-                            <tr><td><span class="en">Cash not counted</span></td><td>موصول کیش اور گنے ہوئے نوٹوں کا فرق۔ مثبت ہو تو کیش لکھا ہے مگر نوٹ نہیں گنے گئے۔ منفی ہو تو نوٹ کیش سے زیادہ گنے گئے۔ دونوں صورتوں میں فرق یہاں آتا ہے تاکہ نیٹ ٹوٹل ٹھیک رہے۔</td></tr>
+                            <tr><td><span class="en">Cash not counted</span></td><td>موصول کیش (سیٹلمنٹ کا وہ کیش جو پوسٹنگ پر کیش کھاتے میں گیا) اور گنے ہوئے نوٹوں کا فرق۔ مثبت ہو تو کیش لکھا ہے مگر نوٹ نہیں گنے گئے۔ منفی ہو تو نوٹ کیش سے زیادہ گنے گئے۔ دونوں صورتوں میں فرق یہاں آتا ہے تاکہ نیٹ ٹوٹل ٹھیک رہے۔</td></tr>
                             <tr><td><span class="en">Paid out, no note count</span></td><td>نکلی ہوئی رقم جس کے نوٹ منظور کرنے والے نے نہیں گنے (مثلاً پرانا واؤچر، دکاندار یا تنخواہ کی کیش ادائیگی)۔ یہ رقم باہر کے کالم میں ہے اور نیٹ سے گھٹتی ہے۔</td></tr>
                         </table>
                         <p>رقم کے آگے منفی کا نشان ہو تو وہ واپس آئی ہوئی رقم ہے، مثلاً کسی پرانے دن کا واؤچر آج ریورس ہوا۔ صفر کی جگہ <span class="en">-</span> لکھا جاتا ہے۔</p>
@@ -107,6 +107,7 @@
                             <li><span class="en">All Companies</span> میں وہ عمومی خرچ بھی آتے ہیں جو کسی کمپنی کے نہیں (<span class="en">Moon Traders (general)</span>)۔</li>
                             <li>صرف منظور شدہ واؤچر گنے جاتے ہیں۔ ڈرافٹ، منظوری کے منتظر اور مسترد واؤچر شامل نہیں۔</li>
                             <li>بینک ٹرانسفر یا چیک سے ادا واؤچر کیش خرچ نہیں، اس لیے یہاں نہیں آتے۔</li>
+                            <li><span class="en">Expense Detail</span> صرف پوسٹ ہونے کے بعد، اپنی <span class="en">Transaction date</span> پر آتا ہے۔ اس کے نوٹ گنے نہیں جاتے، اس لیے نوٹوں کے ٹیبل میں <span class="en">Paid out, no note count</span> میں آتا ہے۔</li>
                         </ul>
                     </section>
 

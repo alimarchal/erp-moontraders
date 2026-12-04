@@ -15,6 +15,9 @@ use Spatie\Permission\Models\Permission;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    // The entries below are dated in 2026 and the period opened here is the current year, so today is fixed in 2026.
+    $this->travelTo('2026-11-15 10:00:00');
+
     $permissions = [
         'report-financial-general-ledger',
         'report-financial-trial-balance',

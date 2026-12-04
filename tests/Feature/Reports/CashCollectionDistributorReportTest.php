@@ -5,6 +5,7 @@ use App\Models\CashPayoutDenomination;
 use App\Models\ChequeClearing;
 use App\Models\Customer;
 use App\Models\Employee;
+use App\Models\ExpenseDetail;
 use App\Models\ExpenseVoucher;
 use App\Models\SalesSettlement;
 use App\Models\SalesSettlementBankSlip;
@@ -14,6 +15,7 @@ use App\Models\SalesSettlementCheque;
 use App\Models\SalesSettlementRecovery;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\ExpenseDetailService;
 use Spatie\Permission\Models\Permission;
 
 beforeEach(function () {
@@ -468,4 +470,64 @@ it('prints no stray bracket under the Cash Denominations table', function () {
     $html = $this->actingAs($this->admin)->get(route('reports.cash-collection-distributor.index', ['supplier_id' => 'all']))->assertOk()->getContent();
 
     expect($html)->not->toMatch('/<\/table>\s*\)/');
+});
+
+it('takes the posted expense details paid from cash out of cash in hand, and agrees with the Cash ledger', function () {
+    $ledger = seedExpenseLedger();
+    $this->actingAs($this->admin);
+    $detail = fn (int $amount) => ExpenseDetail::factory()->category('salaries')->create([
+        'supplier_id' => $this->nestle->id, 'transaction_date' => $this->today, 'amount' => $amount, 'debit' => $amount, 'credit' => 0,
+        'description' => 'Salaries', 'debit_account_id' => $ledger['5281']->id, 'credit_account_id' => $ledger['1121']->id,
+    ]);
+    expect(app(ExpenseDetailService::class)->postExpense($detail(150000))['success'])->toBeTrue();
+    $detail(9999); // a draft: not paid yet
+
+    $tables = ($this->sheet)('all');
+
+    expect($tables['expenses']['rows'])->toHaveCount(1)
+        ->and($tables['expenses']['rows'][0][1])->toBe('Expense detail - Salaries (Salaries)')
+        ->and($tables['expenses']['rows'][0][2])->toBe('Nestle')
+        ->and(($this->row)($tables['summary'], 'Less: expense details (posted, paid from cash)')[1])->toBe('150,000.00')
+        ->and(($this->row)($tables['summary'], 'Cash in hand')[1])->toBe('-150,000.00')
+        ->and(($this->row)($tables['summary'], 'Check: Cash ledger 1121, net for the day')[1])->toBe('-150,000.00')
+        ->and(($this->row)($tables['summary'], 'Check: difference (cash in hand − ledger), should be 0.00')[1])->toBe('0.00')
+        ->and(($this->row)($tables['denominations'], 'Paid out, no note count')[4])->toBe('150,000.00');
+
+    // The ledger has no company on its cash lines, so the check is only on the whole cash box.
+    expect(($this->row)(($this->sheet)($this->nestle->id)['summary'], 'Check: Cash ledger 1121, net for the day'))->toBeNull();
+});
+
+it('counts a cheque cleared before the cleared date was kept on the day it was marked cleared, as the ledger does', function () {
+    $settlement = ($this->settle)($this->nestle, 10000, ['settlement_date' => now()->subDays(10)->format('Y-m-d')]);
+    ($this->cheque)($settlement, 6000, ['cleared_date' => null, 'status_updated_at' => now()->setTime(10, 3), 'cleared_denom_1000' => 6]);
+
+    $tables = ($this->sheet)($this->nestle->id);
+
+    expect(($this->row)($tables['summary'], 'Cheque clearing cash')[1])->toBe('6,000.00')
+        ->and(($this->row)($tables['summary'], 'Cash in hand')[1])->toBe('6,000.00')
+        ->and(($this->row)(($this->sheet)($this->nestle->id, now()->subDay()->format('Y-m-d'))['summary'], 'Cheque clearing cash')[1])->toBe('0.00');
+});
+
+it('shows the cash of every designation unless one is chosen', function () {
+    ($this->settle)($this->nestle, 10000);
+    $orderTaker = ($this->settle)($this->nestle, 3000);
+    $orderTaker->employee->update(['designation' => 'MTF']);
+
+    $cashInHand = fn (array $filters) => ($this->row)($this->actingAs($this->admin)
+        ->get(route('reports.cash-collection-distributor.index', ['supplier_id' => $this->nestle->id] + $filters))
+        ->viewData('tables')['summary'], 'Cash in hand')[1];
+
+    expect($cashInHand([]))->toBe('13,000.00')
+        ->and($cashInHand(['designation' => 'Salesman']))->toBe('10,000.00');
+});
+
+it('counts the cash a settlement booked into Cash, and shows a note count that differs as cash not counted', function () {
+    $settlement = ($this->settle)($this->nestle, 0);
+    $settlement->cashDenominations()->update(['denom_5000' => 44, 'denom_100' => 28, 'total_amount' => 222800]);
+
+    $tables = ($this->sheet)($this->nestle->id);
+
+    expect(($this->row)($tables['summary'], 'Cash in hand')[1])->toBe('0.00')
+        ->and(($this->row)($tables['denominations'], 'Cash not counted')[2])->toBe('-222,800.00')
+        ->and($tables['denominations']['total']['cells'][5])->toBe('0.00');
 });

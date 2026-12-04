@@ -9,6 +9,8 @@ use App\Models\InventoryLedgerEntry;
 use App\Models\JournalEntry;
 use App\Models\Product;
 use App\Models\SalesSettlement;
+use App\Services\DatabaseTriggerGuard;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Reverts used to book their reversals on the day of the revert. The command moves the reversals
@@ -97,4 +99,15 @@ it('moves the reversals of a revert onto the date of the posting they undo', fun
     $this->artisan('sales-settlement:redate-reversals')
         ->expectsOutputToContain('nothing to do')
         ->assertSuccessful();
+});
+
+it('also moves a reversal from the first reverts, which were not linked to the entry they undo', function () {
+    $restore = app(DatabaseTriggerGuard::class)->suspend('journal_entries', ['trg_block_posted_journal_updates']);
+    DB::table('journal_entries')->where('id', $this->reversal->id)->update(['reverses_entry_id' => null]);
+    $restore();
+
+    $this->artisan('sales-settlement:redate-reversals')->assertSuccessful();
+
+    expect($this->reversal->fresh()->entry_date->toDateString())->toBe('2026-11-19')
+        ->and($this->customerReversal->fresh()->transaction_date->toDateString())->toBe('2026-11-19');
 });

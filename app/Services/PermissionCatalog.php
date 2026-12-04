@@ -77,7 +77,7 @@ class PermissionCatalog
             'report-bank-unlinked-scans', 'report-bank-live-gap', 'report-bank-audit-log',
         ],
         'Sales & Revenue' => [
-            'report-sales-settlement', 'report-sales-roi', 'report-sales-summary-roi', 'report-sales-scheme-discount',
+            'report-sales-settlement', 'report-sales-commercial-domestic', 'report-sales-roi', 'report-sales-summary-roi', 'report-sales-scheme-discount',
         ],
     ];
 
@@ -187,6 +187,7 @@ class PermissionCatalog
         'report-inventory-inventory-ledger' => 'Inventory Ledger',
         'report-sales-goods-issue' => 'Goods Issue Report',
         'report-sales-daily-sales' => 'Daily Sales Summary',
+        'report-sales-commercial-domestic' => 'Commercial / Domestic Sales',
         'report-sales-vehicle' => 'Vehicle Report',
         'report-audit-product-price-change-log' => 'Product Price Change Log',
         'report-sales-tts-summary' => 'TTS Summary',

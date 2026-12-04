@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\DistributionService;
 use App\Services\SalesSettlementRevertService;
 use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Permission;
 
 /*
  * One product sold at two rates (Nestle 19L): the GRN batch selling price is the Commercial rate and
@@ -262,4 +263,74 @@ it('turns the two rates on and off from the supplier form', function () {
     $this->actingAs($admin)->put(route('suppliers.update', $supplier), ['supplier_name' => 'Water Co', 'has_domestic_rate' => '0'])
         ->assertRedirect(route('suppliers.index'));
     expect($supplier->fresh()->has_domestic_rate)->toBeFalse();
+});
+
+/** A user who may open the Commercial / Domestic Sales report. */
+function domesticReportViewer(array $attributes = ['is_super_admin' => 'Yes']): User
+{
+    Permission::firstOrCreate(['name' => 'report-sales-commercial-domestic', 'guard_name' => 'web']);
+    $viewer = User::factory()->create($attributes);
+    $viewer->givePermissionTo('report-sales-commercial-domestic');
+
+    return $viewer;
+}
+
+it('reports the Commercial and Domestic units and values of posted settlements', function () {
+    ['fx' => $fx, 'user' => $user] = domesticRateFixture();
+    $viewer = domesticReportViewer();
+
+    // Cash 337 = 282 for P (6 Domestic units) + 55 for Q.
+    $this->actingAs($user)->post(route('sales-settlements.store'), domesticRatePayload($fx, ['A' => 4, 'B' => 2], ['denom_100' => 3, 'denom_20' => 1, 'denom_10' => 1, 'denom_coins' => 7]))->assertRedirect();
+    $settlement = SalesSettlement::latest('id')->firstOrFail();
+
+    // A draft settlement is not a sale yet.
+    $this->actingAs($viewer)->get(route('reports.commercial-domestic-sales.index'))
+        ->assertSuccessful()->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+
+    $posted = app(DistributionService::class)->postSalesSettlement($settlement);
+    expect($posted['success'])->toBeTrue($posted['message'] ?? '');
+
+    // P only (Q has no Domestic rate): Commercial 6 x 15 + 4 x 18 = 162, Domestic 6 x 20 = 120,
+    // extra 4 x (20 - 15) + 2 x (20 - 18) = 24, total 282 = the line's sales value.
+    $response = $this->actingAs($viewer)->get(route('reports.commercial-domestic-sales.index', ['filter' => ['group' => 'product']]))
+        ->assertSuccessful()
+        ->assertSee('Commercial / Domestic Sales');
+    $row = $response->viewData('rows')->sole();
+    $totals = $response->viewData('totals');
+
+    expect((int) $row->group_id)->toBe($fx['p']->id)
+        ->and($row->sold)->toBe(16.0)
+        ->and($row->commercial_qty)->toBe(10.0)
+        ->and($row->domestic_qty)->toBe(6.0)
+        ->and(round($row->commercial_value, 2))->toBe(162.0)
+        ->and(round($row->domestic_value, 2))->toBe(120.0)
+        ->and(round($row->domestic_premium, 2))->toBe(24.0)
+        ->and(round($totals['total_value'], 2))->toBe(round((float) $settlement->items()->where('product_id', $fx['p']->id)->value('total_sales_value'), 2))
+        ->and($totals['settlements'])->toBe(1)
+        ->and(round($totals['domestic_share'], 1))->toBe(37.5);
+
+    $this->actingAs($viewer)->get(route('reports.commercial-domestic-sales.index', ['filter' => ['group' => 'settlement']]))
+        ->assertSuccessful()
+        ->assertSee($settlement->settlement_number);
+
+    $this->actingAs($viewer)->get(route('reports.commercial-domestic-sales.export.excel', ['filter' => ['group' => 'day']]))
+        ->assertDownload();
+});
+
+it('leaves out suppliers that sell at one rate and needs its permission', function () {
+    ['fx' => $fx, 'user' => $user] = domesticRateFixture(supplierHasDomesticRate: false);
+
+    // One rate only, so the 4 "Domestic" units are ignored: cash 313 = 10 x 15 + 6 x 18 + 55.
+    $this->actingAs($user)->post(route('sales-settlements.store'), domesticRatePayload($fx, ['A' => 4], ['denom_100' => 3, 'denom_10' => 1, 'denom_coins' => 3]))->assertRedirect();
+    $posted = app(DistributionService::class)->postSalesSettlement(SalesSettlement::latest('id')->firstOrFail());
+    expect($posted['success'])->toBeTrue($posted['message'] ?? '');
+
+    $this->actingAs(domesticReportViewer())->get(route('reports.commercial-domestic-sales.index'))
+        ->assertSuccessful()->assertViewHas('rows', fn ($rows) => $rows->isEmpty());
+
+    $this->actingAs(User::factory()->create())->get(route('reports.commercial-domestic-sales.index'))->assertForbidden();
+
+    $otherCompanyUser = domesticReportViewer(['supplier_id' => Supplier::factory()->create()->id]);
+    $this->actingAs($otherCompanyUser)->get(route('reports.commercial-domestic-sales.index', ['filter' => ['supplier_id' => $fx['issue']->supplier_id]]))
+        ->assertForbidden();
 });

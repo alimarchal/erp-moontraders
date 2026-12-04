@@ -15,6 +15,9 @@ use App\Services\ChequeClearingPostingService;
 use Spatie\Permission\Models\Permission;
 
 beforeEach(function () {
+    // The cheques below are cleared on fixed dates (20 and 28 Oct 2026); the ledger only books into an open
+    // accounting period, and seedExpenseLedger() opens the months around today, so today is fixed too.
+    $this->travelTo('2026-10-28 10:00:00');
     $this->ledger = seedExpenseLedger();
     Permission::findOrCreate('report-audit-cheque-register');
     Permission::findOrCreate('report-audit-cheque-register-manage');

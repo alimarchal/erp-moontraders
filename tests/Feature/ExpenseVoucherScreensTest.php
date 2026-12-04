@@ -393,6 +393,8 @@ it('marks a reversed voucher clearly on the 80mm slip', function () {
 
 it('gives the approve dialog the notes on hand for the company and day, before this voucher', function () {
     $this->travelTo('2026-11-14 10:00:00');
+    // beforeEach opened the months around the real today; the voucher below posts on 14 Nov 2026.
+    seedExpenseLedger();
     $settlement = SalesSettlement::factory()->create([
         'supplier_id' => $this->supplier->id, 'employee_id' => Employee::factory()->create(['supplier_id' => $this->supplier->id])->id,
         'settlement_date' => '2026-11-14', 'status' => 'posted', 'cash_collected' => 7000,

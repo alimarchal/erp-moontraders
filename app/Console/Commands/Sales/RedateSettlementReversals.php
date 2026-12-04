@@ -125,7 +125,7 @@ class RedateSettlementReversals extends Command
     {
         $key = $this->argument('settlement');
 
-        return DB::table('journal_entries as reversal')
+        $linked = DB::table('journal_entries as reversal')
             ->join('journal_entries as original', 'original.id', '=', 'reversal.reverses_entry_id')
             ->join('sales_settlements as ss', 'ss.settlement_number', '=', 'original.reference')
             ->where('reversal.status', 'posted')
@@ -133,11 +133,35 @@ class RedateSettlementReversals extends Command
             ->when($key !== null, fn ($query) => is_numeric($key)
                 ? $query->where('ss.id', $key)
                 : $query->where('ss.settlement_number', $key))
-            ->orderBy('reversal.id')
             ->get([
                 'reversal.id', 'reversal.entry_date', 'reversal.created_at',
                 'original.entry_date as original_date', 'ss.id as settlement_id', 'ss.settlement_number',
             ]);
+
+        // The first reverts did not link their reversal to the entry it undoes (reverses_entry_id is empty):
+        // the entry undone is the settlement's last posting before the reversal.
+        $unlinked = DB::table('journal_entries as reversal')
+            ->join('sales_settlements as ss', DB::raw("CONCAT('REV-', ss.settlement_number)"), '=', 'reversal.reference')
+            ->whereNull('reversal.reverses_entry_id')
+            ->where('reversal.status', 'posted')
+            ->when($key !== null, fn ($query) => is_numeric($key)
+                ? $query->where('ss.id', $key)
+                : $query->where('ss.settlement_number', $key))
+            ->get(['reversal.id', 'reversal.entry_date', 'reversal.created_at', 'ss.id as settlement_id', 'ss.settlement_number'])
+            ->map(function (object $reversal) {
+                $reversal->original_date = DB::table('journal_entries')
+                    ->where('reference', $reversal->settlement_number)
+                    ->where('status', 'posted')
+                    ->where('id', '<', $reversal->id)
+                    ->orderByDesc('id')
+                    ->value('entry_date');
+
+                return $reversal;
+            })
+            ->filter(fn (object $reversal) => $reversal->original_date !== null
+                && substr((string) $reversal->original_date, 0, 10) !== substr((string) $reversal->entry_date, 0, 10));
+
+        return $linked->concat($unlinked)->sortBy('id')->values();
     }
 
     /**

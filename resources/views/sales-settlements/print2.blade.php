@@ -30,7 +30,9 @@
     $theoreticalCashSales = $netSale - $creditSalesAmount - $bankSalesAmount;
     $paymentRounding = \App\Models\SalesSettlement::paymentRounding($theoreticalCashSales, $advanceTaxIncomeTotal);
     $isPaymentBreakdownExceeded = $theoreticalCashSales < 0 && $paymentRounding <= 0;
-    $expectedCashGross = $theoreticalCashSales + $recoveryCash + $advanceTaxIncomeTotal;
+    // Empty bottle security (Nestle 19L): received less refunded is cash held for the supplier (2160), not sales.
+    $bottleSecurityNet = $settlement->netBottleSecurity();
+    $expectedCashGross = $theoreticalCashSales + $recoveryCash + $advanceTaxIncomeTotal + $bottleSecurityNet;
     $expectedCashNet = $expectedCashGross + $paymentRounding - $totalExpenses;
 
     $actualPhysicalCash = $cashDenominationTotal > 0 ? $cashDenominationTotal : (float) $settlement->cash_collected;
@@ -486,6 +488,29 @@
                     </table>
             </section>
 
+        @if ($settlement->bottleSecurities->isNotEmpty())
+            {{-- Empty bottle security: the supplier's money (2160 Empty Bottle Security Payable), not sales --}}
+            <section class="p2-sec">
+                <div class="p2-h2">{{ ++$sectionNo }} - Empty Bottle Security <small>owed to the supplier, net Rs {{ $money($bottleSecurityNet) }}</small></div>
+                <table class="p2">
+                    <thead><tr><th class="i">#</th><th>Customer</th><th>Type</th><th class="n">Bottles</th><th class="n">Rate</th><th class="n">Amount</th><th>Notes</th></tr></thead>
+                    <tbody>
+                        @foreach ($settlement->bottleSecurities as $i => $row)
+                            <tr>
+                                <td class="i">{{ $i + 1 }}</td>
+                                <td>{{ $row->customer->customer_name ?? 'Walk-in' }}</td>
+                                <td>{{ $row->isRefund() ? 'Refunded' : 'Received' }}</td>
+                                <td class="n">{{ number_format($row->bottles) }}</td>
+                                <td class="n">{{ $money($row->rate) }}</td>
+                                <td class="n b">{{ $money($row->signedAmount()) }}</td>
+                                <td>{{ $row->notes ?: '-' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </section>
+        @endif
+
         {{-- Expense details --}}
         @php
             $expenseDetailTables = [
@@ -634,7 +659,7 @@
                             <tr><td class="i">9</td><td>Recovery (cash)</td><td class="basis">old credit, in cash</td><td class="n">{{ $money($recoveryCash) }}</td></tr>
                             <tr><td class="i">10</td><td>Recovery (bank / online)</td><td class="basis">old credit, via bank</td><td class="n">{{ $money($recoveryBank) }}</td></tr>
                             <tr class="tot"><td class="i">11</td><td>Total sale amount</td><td class="basis">= row 6</td><td class="n">{{ $money($netSale) }}</td></tr>
-                            <tr><td class="i">12</td><td>Expected cash (sales + cash recoveries)</td><td class="basis">row 4 + row 9{{ $advanceTaxIncomeTotal > 0 ? ' + adv. tax income' : '' }}</td><td class="n b">{{ $money($expectedCashGross) }}</td></tr>
+                            <tr><td class="i">12</td><td>Expected cash (sales + cash recoveries)</td><td class="basis">row 4 + row 9{{ $advanceTaxIncomeTotal > 0 ? ' + adv. tax income' : '' }}{{ $settlement->bottleSecurities->isNotEmpty() ? ' + bottle security '.$money($bottleSecurityNet) : '' }}</td><td class="n b">{{ $money($expectedCashGross) }}</td></tr>
                             <tr><td class="i">13</td><td>Less: expenses</td><td class="basis">paid from cash</td><td class="n b">{{ $money($totalExpenses) }}</td></tr>
                             <tr class="hl"><td class="i">14</td><td>Expected cash (after expenses)</td><td class="basis">row 12 - row 13</td><td class="n">{{ $money($expectedCashNet) }}</td></tr>
                             <tr><td class="i">15</td><td>Physical cash submitted</td><td class="basis">notes + coins</td><td class="n b">{{ $money($calculatedCash) }}</td></tr>

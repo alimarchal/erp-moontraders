@@ -84,7 +84,9 @@ class InvestmentSummaryController extends Controller implements HasMiddleware
             $stockAmount = $this->summary->getStockAmount($supplierId, $date);
             $creditAmount = (float) $creditGrandTotals->total_credit;
             $ledgerAmount = $this->summary->getLedgerAmount($supplierId, $date);
-            $currentTotal = $powderExpiry + $liquidExpiry + $claimAmount + $stockAmount + $creditAmount + $ledgerAmount;
+            // Empty bottle security collected for the supplier sits in the day's cash; it is owed back, so it comes off.
+            $bottleSecurityPayable = $this->summary->getBottleSecurityPayable($supplierId, $date);
+            $currentTotal = $powderExpiry + $liquidExpiry + $claimAmount + $stockAmount + $creditAmount + $ledgerAmount - $bottleSecurityPayable;
 
             $previousCreditData = $this->summary->getSalesmanCreditData($previousDate, $supplierId, $designation, $employeeIds);
             $previousCreditAmount = (float) $previousCreditData->sum('total_credit');
@@ -93,7 +95,8 @@ class InvestmentSummaryController extends Controller implements HasMiddleware
             $previousStockAmount = $this->summary->getStockAmount($supplierId, $previousDate);
             $previousClaimAmount = $this->summary->getClaimAmount($supplierId, $previousDate);
             $previousLedgerAmount = $this->summary->getLedgerAmount($supplierId, $previousDate);
-            $previousTotalInvestment = $previousPowderExpiry + $previousLiquidExpiry + $previousClaimAmount + $previousStockAmount + $previousCreditAmount + $previousLedgerAmount;
+            $previousBottleSecurityPayable = $this->summary->getBottleSecurityPayable($supplierId, $previousDate);
+            $previousTotalInvestment = $previousPowderExpiry + $previousLiquidExpiry + $previousClaimAmount + $previousStockAmount + $previousCreditAmount + $previousLedgerAmount - $previousBottleSecurityPayable;
 
             $dailyCash = $this->summary->getDailyCash($date, $supplierId);
             $dailyBankSlips = $this->summary->getDailyBankSlips($date, $supplierId);
@@ -142,6 +145,7 @@ class InvestmentSummaryController extends Controller implements HasMiddleware
             $stockAmount = 0.0;
             $creditAmount = 0.0;
             $ledgerAmount = 0.0;
+            $bottleSecurityPayable = 0.0;
             $currentTotal = 0.0;
             $previousTotalInvestment = 0.0;
             $dailyCash = 0.0;
@@ -188,6 +192,7 @@ class InvestmentSummaryController extends Controller implements HasMiddleware
             'stockAmount',
             'creditAmount',
             'ledgerAmount',
+            'bottleSecurityPayable',
             'currentTotal',
             'previousDate',
             'previousTotalInvestment',

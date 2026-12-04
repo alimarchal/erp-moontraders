@@ -663,7 +663,8 @@ it('adds up investment for all enabled suppliers in one pass, matching supplier 
         ->reduce(fn (array $sum, array $p) => [
             'stock' => $sum['stock'] + $p['stock'], 'credit' => $sum['credit'] + $p['credit'], 'claims' => $sum['claims'] + $p['claims'],
             'expiry' => $sum['expiry'] + $p['powder_expiry'] + $p['liquid_expiry'], 'ledger' => $sum['ledger'] + $p['ledger'],
-        ], ['stock' => 0.0, 'credit' => 0.0, 'claims' => 0.0, 'expiry' => 0.0, 'ledger' => 0.0]);
+            'bottle_security' => $sum['bottle_security'] + $p['bottle_security'],
+        ], ['stock' => 0.0, 'credit' => 0.0, 'claims' => 0.0, 'expiry' => 0.0, 'ledger' => 0.0, 'bottle_security' => 0.0]);
 
     expect($investment['parts'])->toEqual(array_map(fn ($v) => round($v, 2), $oneByOne($investment['as_of'])))
         ->and($investment['before'])->toEqual(array_map(fn ($v) => round($v, 2), $oneByOne($investment['before_on'])))

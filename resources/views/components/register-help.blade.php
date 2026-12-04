@@ -542,6 +542,14 @@
                                         <dt>پوسٹ پر کتاب</dt><dd><bdi dir="ltr" class="rgh-gl"><span class="en">Dr 2111</span> / <span class="en">Cr 1112 Pending Claims</span></bdi>؛ منفی ہو تو الٹ</dd>
                                     </dl>
                                 </div>
+                                <div class="rgh-col" data-topic="col-bottle">
+                                    <div class="rgh-col-head"><span class="en">Bottle Security</span><b>خالی بوتل کی سیکیورٹی</b></div>
+                                    <p>صرف اُس کمپنی کے لیے جس پر "خالی بوتل سیکیورٹی" آن ہو (نیسلے 19 لیٹر)۔ مہینے بھر سیل سیٹلمنٹ میں گاہکوں سے جو بوتل سیکیورٹی آئی، مہینے کے آخر میں اسی کالم میں لکھ کر کمپنی کو دی جاتی ہے (قسم <bdi class="lt" dir="ltr">BS</bdi>)۔</p>
+                                    <dl>
+                                        <dt>بیلنس پر اثر</dt><dd>بیلنس گھٹتا ہے (−)، بل کی طرح</dd>
+                                        <dt>پوسٹ پر کتاب</dt><dd><bdi dir="ltr" class="rgh-gl"><span class="en">Dr 2160 Empty Bottle Security Payable</span> / <span class="en">Cr 2111</span></bdi></dd>
+                                    </dl>
+                                </div>
                                 <div class="rgh-col" data-topic="col-balance">
                                     <div class="rgh-col-head"><span class="en">Balance</span><b>بیلنس</b></div>
                                     <p>اس لائن تک کمپنی کے ساتھ کھاتے کا بیلنس۔</p>
@@ -565,6 +573,7 @@
                                     <div class="rgh-type" data-topic="type-MR"><span class="en">MR</span><b><bdi class="lt" dir="ltr">Abnormalities</bdi></b><small>کھاتے میں کوئی غیر معمولی فرق یا درستگی۔</small></div>
                                     <div class="rgh-type" data-topic="type-ZD"><span class="en">ZD</span><b><bdi class="lt" dir="ltr">Cash Discount/Rates Diff</bdi></b><small>کیش ڈسکاؤنٹ یا ریٹ کا فرق۔</small></div>
                                     <div class="rgh-type" data-topic="type-MI"><span class="en">MI</span><b><bdi class="lt" dir="ltr">Miscellaneous</bdi></b><small>متفرق: خرچ یا کلیم ایڈجسٹ جو کسی اور قسم میں نہ آئے۔</small></div>
+                                    <div class="rgh-type" data-topic="type-BS"><span class="en">BS</span><b><bdi class="lt" dir="ltr">Empty Bottle Security</bdi></b><small>مہینے کے آخر میں جمع شدہ خالی بوتل سیکیورٹی کمپنی کے حوالے؛ رقم <bdi class="lt" dir="ltr">Bottle Security</bdi> کالم میں۔</small></div>
                                     <div class="rgh-type" data-topic="type-OB"><span class="en">OB</span><b><bdi class="lt" dir="ltr">Opening Balance</bdi></b><small>کھاتے کی شروع کی رقم؛ رقم <bdi class="lt" dir="ltr">Opening Balance</bdi> کالم میں۔</small></div>
                                 </div>
                             </section>

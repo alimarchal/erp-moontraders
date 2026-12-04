@@ -19,6 +19,7 @@ use App\Models\SalesSettlementAmrLiquid;
 use App\Models\SalesSettlementAmrPowder;
 use App\Models\SalesSettlementBankSlip;
 use App\Models\SalesSettlementBankTransfer;
+use App\Models\SalesSettlementBottleSecurity;
 use App\Models\SalesSettlementCashDenomination;
 use App\Models\SalesSettlementCheque;
 use App\Models\SalesSettlementCreditSale;
@@ -429,10 +430,12 @@ class SalesSettlementController extends Controller implements HasMiddleware
                     return $query->where('id', $userSupplierId);
                 })
                 ->orderBy('supplier_name')
-                ->get(['id', 'supplier_name', 'is_advance_tax_income']),
+                ->get(['id', 'supplier_name', 'is_advance_tax_income', 'has_bottle_security', 'bottle_security_rate']),
             'customers' => Customer::where('is_active', true)
                 ->orderBy('customer_name')
                 ->get(['id', 'customer_code', 'customer_name']),
+            // Advance tax and percentage lines can name any customer, inactive ones included; loaded once for both modals.
+            'allCustomers' => Customer::orderBy('customer_name')->get(['id', 'customer_name', 'customer_code']),
             'expenseAccounts' => $expenseAccounts,
             'bankAccounts' => BankAccount::where('is_active', true)
                 ->orderBy('account_name')
@@ -811,9 +814,15 @@ class SalesSettlementController extends Controller implements HasMiddleware
             'customerEmployeeTransactions.account.employee',
             'advanceTaxes.customer',
             'advanceTaxIncomes.customer',
+            'bottleSecurities.customer',
             'expenses.expenseAccount',
+            'cheques.customer',
             'cheques.bankAccount',
-            'creditSales.customer',
+            'bankTransfers.customer',
+            'bankTransfers.bankAccount',
+            'amrPowders.product',
+            'amrLiquids.product',
+            'percentageExpenses.customer',
             'creditSales.customer',
             'recoveries.customer',
             'bankSlips.bankAccount',
@@ -827,46 +836,9 @@ class SalesSettlementController extends Controller implements HasMiddleware
                 ->values());
         }
 
-        // Calculate BF (In) for each product
-        // Logic: BF = Sum of (Debit - Credit) from InventoryLedgerEntry before this Goods Issue
-        // PLUS entries from posted settlements of earlier GIs (which may have higher IDs due to posting after this GI was created)
-        $bfMap = [];
-        $goodsIssue = $salesSettlement->goodsIssue;
-
-        if ($goodsIssue) {
-            // Get IDs of posted settlements from earlier goods issues on this vehicle
-            $earlierPostedSettlementIds = SalesSettlement::where('vehicle_id', $goodsIssue->vehicle_id)
-                ->where('goods_issue_id', '<', $goodsIssue->id)
-                ->where('status', 'posted')
-                ->pluck('id');
-
-            foreach ($salesSettlement->items as $item) {
-                $productId = $item->product_id;
-                $vehicleId = $goodsIssue->vehicle_id;
-
-                // Find the specific ledger entry for this Goods Issue (Transfer In to Van)
-                $giEntry = InventoryLedgerEntry::where('goods_issue_id', $goodsIssue->id)
-                    ->where('product_id', $productId)
-                    ->where('vehicle_id', $vehicleId)
-                    ->where('transaction_type', InventoryLedgerEntry::TYPE_TRANSFER_IN)
-                    ->first();
-
-                if ($giEntry) {
-                    // Sum previous transactions + posted settlement entries from earlier GIs
-                    $bfQty = InventoryLedgerEntry::where('product_id', $productId)
-                        ->where('vehicle_id', $vehicleId)
-                        ->where(function ($query) use ($giEntry, $earlierPostedSettlementIds) {
-                            $query->where('id', '<', $giEntry->id)
-                                ->orWhereIn('sales_settlement_id', $earlierPostedSettlementIds);
-                        })
-                        ->sum(DB::raw('debit_qty - credit_qty'));
-
-                    $bfMap[$productId] = (float) $bfQty;
-                } else {
-                    $bfMap[$productId] = 0;
-                }
-            }
-        }
+        $bfMap = $salesSettlement->goodsIssue
+            ? $this->broughtForwardQuantities($salesSettlement->goodsIssue, $salesSettlement->items->pluck('product_id')->unique()->values()->all())
+            : [];
 
         // ?layout=print2 opens the alternative printable sheet with the same data;
         // adding format=pdf downloads that sheet as an A4 PDF (portrait or landscape).
@@ -915,6 +887,61 @@ class SalesSettlementController extends Controller implements HasMiddleware
      *
      * @return array<string, mixed>
      */
+    /**
+     * BF (In) per product: the van's stock before this goods issue, that is every ledger movement on the vehicle
+     * before the issue's own transfer-in line, plus the lines of posted settlements of earlier goods issues (which
+     * can carry higher ids because they were posted after this issue was made). Two queries for the whole
+     * settlement, whatever its number of products; a product the issue never transferred in shows 0.
+     *
+     * @param  array<int, int>  $productIds
+     * @return array<int, float>
+     */
+    private function broughtForwardQuantities(GoodsIssue $goodsIssue, array $productIds): array
+    {
+        if ($productIds === []) {
+            return [];
+        }
+
+        $transferInIds = InventoryLedgerEntry::query()
+            ->where('goods_issue_id', $goodsIssue->id)
+            ->where('vehicle_id', $goodsIssue->vehicle_id)
+            ->where('transaction_type', InventoryLedgerEntry::TYPE_TRANSFER_IN)
+            ->whereIn('product_id', $productIds)
+            ->groupBy('product_id')
+            ->selectRaw('product_id, MIN(id) as entry_id')
+            ->pluck('entry_id', 'product_id');
+
+        $bfMap = array_fill_keys($productIds, 0.0);
+
+        if ($transferInIds->isEmpty()) {
+            return $bfMap;
+        }
+
+        $earlierPostedSettlementIds = SalesSettlement::where('vehicle_id', $goodsIssue->vehicle_id)
+            ->where('goods_issue_id', '<', $goodsIssue->id)
+            ->where('status', 'posted')
+            ->select('id');
+
+        $quantities = InventoryLedgerEntry::query()
+            ->where('vehicle_id', $goodsIssue->vehicle_id)
+            ->whereIn('product_id', $transferInIds->keys())
+            ->where(function ($query) use ($transferInIds, $earlierPostedSettlementIds) {
+                $query->whereIn('sales_settlement_id', $earlierPostedSettlementIds);
+                foreach ($transferInIds as $productId => $entryId) {
+                    $query->orWhere(fn ($line) => $line->where('product_id', $productId)->where('id', '<', $entryId));
+                }
+            })
+            ->groupBy('product_id')
+            ->selectRaw('product_id, SUM(debit_qty - credit_qty) as quantity')
+            ->pluck('quantity', 'product_id');
+
+        foreach ($quantities as $productId => $quantity) {
+            $bfMap[$productId] = (float) $quantity;
+        }
+
+        return $bfMap;
+    }
+
     private function buildEditViewData(SalesSettlement $salesSettlement): array
     {
         $salesSettlement->load([
@@ -936,8 +963,11 @@ class SalesSettlementController extends Controller implements HasMiddleware
             'bankTransfers.bankAccount',
             'advanceTaxes.customer',
             'advanceTaxIncomes.customer',
+            'bottleSecurities.customer',
             'amrPowders.product',
+            'amrPowders.stockBatch',
             'amrLiquids.product',
+            'amrLiquids.stockBatch',
             'percentageExpenses.customer',
             'expenses',
             'bankSlips.bankAccount',
@@ -1038,6 +1068,15 @@ class SalesSettlementController extends Controller implements HasMiddleware
             'invoice_number' => $tax->invoice_number,
         ]);
 
+        $bottleSecuritiesDecoded = $salesSettlement->bottleSecurities->map(fn ($entry) => [
+            'customer_id' => $entry->customer_id,
+            'customer_name' => $entry->customer?->customer_name,
+            'entry_type' => $entry->entry_type,
+            'bottles' => (int) $entry->bottles,
+            'rate' => (float) $entry->rate,
+            'notes' => $entry->notes,
+        ])->values();
+
         $amrPowdersDecoded = $salesSettlement->amrPowders->map(fn ($p) => [
             'product_id' => $p->product_id,
             'product_name' => $p->product?->product_name ?? 'Unknown',
@@ -1098,9 +1137,11 @@ class SalesSettlementController extends Controller implements HasMiddleware
                     return $query->where('id', $userSupplierId);
                 })
                 ->orderBy('supplier_name')
-                ->get(['id', 'supplier_name', 'is_advance_tax_income']),
+                ->get(['id', 'supplier_name', 'is_advance_tax_income', 'has_bottle_security', 'bottle_security_rate']),
             'expenseAccounts' => $expenseAccounts,
             'customers' => $customers,
+            // Advance tax and percentage lines can name any customer, inactive ones included; loaded once for both modals.
+            'allCustomers' => Customer::orderBy('customer_name')->get(['id', 'customer_name', 'customer_code']),
             'bankAccounts' => BankAccount::where('is_active', true)
                 ->orderBy('account_name')
                 ->get(['id', 'account_name', 'bank_name', 'account_number']),
@@ -1120,6 +1161,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
             'bankSlipsDecoded' => $bankSlipsDecoded,
             'chequesDecoded' => $chequesDecoded,
             'advanceTaxesDecoded' => $advanceTaxesDecoded,
+            'bottleSecuritiesDecoded' => $bottleSecuritiesDecoded,
             'amrPowdersDecoded' => $amrPowdersDecoded,
             'amrLiquidsDecoded' => $amrLiquidsDecoded,
             'percentageExpensesDecoded' => $percentageExpensesDecoded,
@@ -1318,6 +1360,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
             $salesSettlement->creditSales()->forceDelete();
             $salesSettlement->advanceTaxes()->forceDelete();
             $salesSettlement->advanceTaxIncomes()->forceDelete();
+            $salesSettlement->bottleSecurities()->delete();
             $salesSettlement->percentageExpenses()->forceDelete();
             $salesSettlement->expenses()->forceDelete();
             $salesSettlement->bankTransfers()->forceDelete();
@@ -1671,6 +1714,7 @@ class SalesSettlementController extends Controller implements HasMiddleware
         $settlement->cheques()->delete();
         $settlement->advanceTaxes()->delete();
         $settlement->advanceTaxIncomes()->delete();
+        $settlement->bottleSecurities()->delete();
         $settlement->amrPowders()->delete();
         $settlement->amrLiquids()->delete();
         $settlement->percentageExpenses()->delete();
@@ -1832,6 +1876,35 @@ class SalesSettlementController extends Controller implements HasMiddleware
                     'notes' => $advanceTax['notes'] ?? null,
                 ]);
             }
+        }
+
+        // Empty bottle security (Nestle 19L): kept only for a supplier that takes it. The amount is
+        // always bottles x rate worked out here, never a total sent by the browser.
+        if (! empty($request->bottle_securities) && is_array($request->bottle_securities)
+            && $this->supplierHasBottleSecurity((int) $settlement->supplier_id)) {
+            $now = now();
+            $rows = [];
+            foreach ($request->bottle_securities as $bottleSecurity) {
+                $bottles = (int) $bottleSecurity['bottles'];
+                $rate = round((float) $bottleSecurity['rate'], 2);
+
+                $rows[] = [
+                    'sales_settlement_id' => $settlement->id,
+                    'customer_id' => ! empty($bottleSecurity['customer_id']) ? (int) $bottleSecurity['customer_id'] : null,
+                    'entry_type' => ($bottleSecurity['entry_type'] ?? null) === SalesSettlementBottleSecurity::TYPE_REFUNDED
+                        ? SalesSettlementBottleSecurity::TYPE_REFUNDED
+                        : SalesSettlementBottleSecurity::TYPE_RECEIVED,
+                    'bottles' => $bottles,
+                    'rate' => $rate,
+                    'amount' => round($bottles * $rate, 2),
+                    'notes' => $bottleSecurity['notes'] ?? null,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            // All lines in one insert.
+            SalesSettlementBottleSecurity::insert($rows);
         }
 
         if (! empty($request->amr_powders) && is_array($request->amr_powders)) {
@@ -2123,6 +2196,15 @@ class SalesSettlementController extends Controller implements HasMiddleware
         // Supplier flag keeps this behavior configurable and avoids hardcoding
         // Kausar-specific logic into settlement calculations.
         return (bool) Supplier::whereKey($supplierId)->value('is_advance_tax_income');
+    }
+
+    private function supplierHasBottleSecurity(?int $supplierId): bool
+    {
+        if (! $supplierId) {
+            return false;
+        }
+
+        return (bool) Supplier::whereKey($supplierId)->value('has_bottle_security');
     }
 
     public function post(Request $request, SalesSettlement $salesSettlement)

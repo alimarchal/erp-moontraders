@@ -1076,6 +1076,7 @@ class DistributionService
                 'expenses.expenseAccount',
                 'advanceTaxes',
                 'advanceTaxIncomes.customer',
+                'bottleSecurities.customer',
                 'bankSlips.bankAccount.chartOfAccount',
             ]);
 
@@ -1378,14 +1379,38 @@ class DistributionService
                 }
             }
 
+            // 6b. Empty bottle security (Nestle 19L). The customer's security is the supplier's money, not a
+            // sale and not income: received  Dr Salesman Clearing / Cr 2160 Empty Bottle Security Payable,
+            // refunded Dr 2160 / Cr Salesman Clearing. The month-end BS ledger entry clears 2160 to Creditors.
+            foreach ($settlement->bottleSecurities as $bottleSecurity) {
+                if ((float) $bottleSecurity->amount <= 0) {
+                    continue;
+                }
+
+                $customerName = $bottleSecurity->customer?->customer_name ?? 'Walk-in';
+                $bottleLabel = "{$bottleSecurity->bottles} x ".number_format((float) $bottleSecurity->rate, 2);
+
+                if ($bottleSecurity->isRefund()) {
+                    $description = "Empty Bottle Security Refunded ({$bottleLabel}) to {$customerName} - {$employeeLabel} - {$settlementReference}";
+                    $addLine($accounts['bottle_security_payable']->id, (float) $bottleSecurity->amount, 0, $description);
+                    $addLine($accounts['salesman_clearing']->id, 0, (float) $bottleSecurity->amount, $description);
+                } else {
+                    $description = "Empty Bottle Security Received ({$bottleLabel}) from {$customerName} - {$employeeLabel} - {$settlementReference}";
+                    $addLine($accounts['salesman_clearing']->id, (float) $bottleSecurity->amount, 0, $description);
+                    $addLine($accounts['bottle_security_payable']->id, 0, (float) $bottleSecurity->amount, $description);
+                }
+            }
+
             // 7. Cash Shortage / Excess Adjustment
             // This ensures the Salesman Clearing Account (1123) matches the actual physical cash submitted
             // For flagged suppliers, advance tax income increases expected
             // cash while the 1161 UI row is excluded from persisted expenses.
+            // Bottle security received (less refunded) is cash the salesman holds for the supplier.
             $advanceTaxIncomeTotal = $settlement->supplier?->is_advance_tax_income
                 ? (float) $settlement->advanceTaxIncomes->sum('tax_amount')
                 : 0.0;
-            $expectedClearingBalance = $cashSalesAmount + $paymentRounding + $totalCashRecoveries + $advanceTaxIncomeTotal - $settlement->expenses->sum('amount');
+            $bottleSecurityNet = $settlement->netBottleSecurity();
+            $expectedClearingBalance = $cashSalesAmount + $paymentRounding + $totalCashRecoveries + $advanceTaxIncomeTotal + $bottleSecurityNet - $settlement->expenses->sum('amount');
             $actualPhysicalCash = (float) $settlement->cash_collected;
             $bankSlipsTotal = $settlement->bankSlips->sum('amount');
 
@@ -1619,33 +1644,39 @@ class DistributionService
     }
 
     /**
-     * Get all required accounting accounts
+     * The accounts a settlement posts to, keyed by role; a role whose account is missing is null. One query for all.
+     *
+     * @return array<string, ChartOfAccount|null>
      */
     protected function getAccountingAccounts(): array
     {
-        return [
-            // Cash & equivalents
-            'cash' => ChartOfAccount::where('account_code', '1121')->first(),
-            'cheques_in_hand' => ChartOfAccount::where('account_code', '1122')->first(),
-            'salesman_clearing' => ChartOfAccount::where('account_code', '1123')->first(),
-            'bank_fallback' => ChartOfAccount::where('account_code', '1171')->first(),
-            'debtors' => ChartOfAccount::where('account_code', '1111')->first(),
-            'earnest_money' => ChartOfAccount::where('account_code', '1141')->first(),
-            'advance_tax' => ChartOfAccount::where('account_code', '1161')->first(),
-            'stock_in_hand' => ChartOfAccount::where('account_code', '1151')->first(),
-            'inventory' => ChartOfAccount::where('account_code', '1155')->first(),
-            'sales' => ChartOfAccount::where('account_code', '4110')->first(),
-            'cogs' => ChartOfAccount::where('account_code', '5111')->first(),
-            'toll_tax' => ChartOfAccount::where('account_code', '5272')->first(),
-            'amr_powder' => ChartOfAccount::where('account_code', '5252')->first(),
-            'amr_liquid' => ChartOfAccount::where('account_code', '5262')->first(),
-            'scheme' => ChartOfAccount::where('account_code', '5292')->first(),
-            'food_salesman_loader' => ChartOfAccount::where('account_code', '5282')->first(),
-            'percentage' => ChartOfAccount::where('account_code', '5223')->first(),
-            'misc_expense' => ChartOfAccount::where('account_code', '5213')->first(),
-            'round_off' => ChartOfAccount::where('account_code', '5271')->first(),
-            'excess_income' => ChartOfAccount::where('account_code', '4250')->first(),
+        $codes = [
+            'cash' => '1121',
+            'cheques_in_hand' => '1122',
+            'salesman_clearing' => '1123',
+            'bank_fallback' => '1171',
+            'debtors' => '1111',
+            'earnest_money' => '1141',
+            'advance_tax' => '1161',
+            'stock_in_hand' => '1151',
+            'inventory' => '1155',
+            'sales' => '4110',
+            'cogs' => '5111',
+            'toll_tax' => '5272',
+            'amr_powder' => '5252',
+            'amr_liquid' => '5262',
+            'scheme' => '5292',
+            'food_salesman_loader' => '5282',
+            'percentage' => '5223',
+            'misc_expense' => '5213',
+            'round_off' => '5271',
+            'excess_income' => '4250',
+            'bottle_security_payable' => LedgerRegisterService::BOTTLE_SECURITY_PAYABLE_CODE,
         ];
+
+        $accounts = ChartOfAccount::whereIn('account_code', array_values($codes))->get()->keyBy('account_code');
+
+        return array_map(fn (string $code) => $accounts->get($code), $codes);
     }
 
     /**
@@ -1699,6 +1730,7 @@ class DistributionService
             'cashDenominations',
             'supplier',
             'advanceTaxIncomes',
+            'bottleSecurities',
         ]);
 
         // Recalculate cash_sales_amount from child records (never trust the stored value)
@@ -1728,7 +1760,12 @@ class DistributionService
         // A small payment excess over the goods sold is a rounding difference booked to Round Off, so it is
         // not part of the cash the salesman is expected to hand over.
         $paymentRounding = SalesSettlement::paymentRounding($cashSalesAmount, $advanceTaxIncomeTotal);
-        $expectedClearingBalance = $cashSalesAmount + $paymentRounding + $totalCashRecoveries + $advanceTaxIncomeTotal - $totalExpenses;
+        // Empty bottle security received (less refunded) is cash the salesman holds for the supplier.
+        $bottleSecurityNet = $settlement->netBottleSecurity();
+        if ($settlement->bottleSecurities->isNotEmpty() && ! ChartOfAccount::where('account_code', LedgerRegisterService::BOTTLE_SECURITY_PAYABLE_CODE)->exists()) {
+            throw new \RuntimeException('Cannot post: the Empty Bottle Security Payable account ('.LedgerRegisterService::BOTTLE_SECURITY_PAYABLE_CODE.') is missing. Run php artisan migrate.');
+        }
+        $expectedClearingBalance = $cashSalesAmount + $paymentRounding + $totalCashRecoveries + $advanceTaxIncomeTotal + $bottleSecurityNet - $totalExpenses;
         // Cheques are cash-equivalents submitted by the salesman, included on the submission side
         $totalSubmitted = $actualPhysicalCash + $bankSlipsTotal + $chequeAmount;
         $shortExcess = round($totalSubmitted - $expectedClearingBalance, 2);

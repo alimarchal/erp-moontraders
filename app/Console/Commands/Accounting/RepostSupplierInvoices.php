@@ -5,6 +5,7 @@ namespace App\Console\Commands\Accounting;
 use App\Models\ChartOfAccount;
 use App\Models\CostCenter;
 use App\Models\GoodsReceiptNote;
+use App\Models\LedgerRegister;
 use App\Services\AccountingService;
 use App\Services\InventoryService;
 use App\Services\StockReceivedNotBilledService;
@@ -325,7 +326,7 @@ class RepostSupplierInvoices extends Command
             ->whereNotNull('journal_entry_id')
             ->whereNull('deleted_at')
             ->groupBy('supplier_id')
-            ->selectRaw('supplier_id, SUM(opening_balance + online_amount - invoice_amount - expenses_amount + za_point_five_percent_amount + claim_adjust_amount) as balance')
+            ->selectRaw('supplier_id, SUM('.LedgerRegister::BALANCE_EXPRESSION.') as balance')
             ->pluck('balance', 'supplier_id');
         $unposted = DB::table('supplier_ledger_registers')
             ->whereNull('journal_entry_id')

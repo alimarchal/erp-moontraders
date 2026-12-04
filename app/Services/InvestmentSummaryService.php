@@ -257,8 +257,38 @@ class InvestmentSummaryService
         }
 
         return (float) $query->selectRaw(
-            'COALESCE(SUM(opening_balance + online_amount - invoice_amount - expenses_amount + za_point_five_percent_amount + claim_adjust_amount), 0) as balance'
+            'COALESCE(SUM('.LedgerRegister::BALANCE_EXPRESSION.'), 0) as balance'
         )->value('balance');
+    }
+
+    /**
+     * Empty bottle security still owed to the supplier as of a date: what posted settlements
+     * collected (received minus refunded) less what posted month-end BS ledger entries already
+     * moved to the supplier's ledger. The salesman's cash carries this money, so the Investment
+     * Summary takes it back out; otherwise the deposit would show as an increase in investment.
+     *
+     * @param  int|array<int, int>|null  $supplierId  one supplier, a list of suppliers (summed), or null for all
+     */
+    public function getBottleSecurityPayable(int|array|null $supplierId, ?string $date = null): float
+    {
+        $collected = DB::table('sales_settlement_bottle_securities as b')
+            ->join('sales_settlements as ss', 'b.sales_settlement_id', '=', 'ss.id')
+            ->where('ss.status', 'posted')
+            ->whereNull('ss.deleted_at')
+            ->when($date, fn ($query) => $query->where('ss.settlement_date', '<=', $date));
+
+        $this->whereSupplier($collected, 'ss.supplier_id', $supplierId);
+
+        $collectedAmount = (float) $collected->selectRaw(
+            "COALESCE(SUM(CASE WHEN b.entry_type = 'refunded' THEN -b.amount ELSE b.amount END), 0) as amount"
+        )->value('amount');
+
+        $settled = LedgerRegister::whereNotNull('posted_at')
+            ->when($date, fn ($query) => $query->where('transaction_date', '<=', $date));
+
+        $this->whereSupplier($settled, 'supplier_id', $supplierId);
+
+        return round($collectedAmount - (float) $settled->sum('bottle_security_amount'), 2);
     }
 
     public function getDailyCash(string $date, ?int $supplierId): float
@@ -398,7 +428,8 @@ class InvestmentSummaryService
             + $this->getClaimAmount($supplierId, $date)
             + $this->getStockAmount($supplierId, $date)
             + (float) $this->getSalesmanCreditData($date, $supplierId, $designation, $employeeIds)->sum('total_credit')
-            + $this->getLedgerAmount($supplierId, $date);
+            + $this->getLedgerAmount($supplierId, $date)
+            - $this->getBottleSecurityPayable($supplierId, $date);
     }
 
     public function getDailyBankSlips(string $date, ?int $supplierId): float
@@ -487,10 +518,11 @@ class InvestmentSummaryService
 
     /**
      * What the business has tied up as of a date, one supplier or all: the same parts
-     * as the report's "main investment" (expiry, claims, stock, market credit, supplier ledger).
+     * as the report's "main investment" (expiry, claims, stock, market credit, supplier ledger,
+     * less the empty bottle security still owed to the supplier).
      *
      * @param  int|array<int, int>|null  $supplierId  one supplier, a list of suppliers (summed, one query per part), or null for all
-     * @return array{powder_expiry: float, liquid_expiry: float, claims: float, stock: float, credit: float, ledger: float, total: float}
+     * @return array{powder_expiry: float, liquid_expiry: float, claims: float, stock: float, credit: float, ledger: float, bottle_security: float, total: float}
      */
     public function mainInvestment(string $date, int|array|null $supplierId): array
     {
@@ -501,6 +533,7 @@ class InvestmentSummaryService
             'stock' => $this->getStockAmount($supplierId, $date),
             'credit' => (float) $this->getSalesmanCreditData($date, $supplierId, 'Salesman', [])->sum('total_credit'),
             'ledger' => $this->getLedgerAmount($supplierId, $date),
+            'bottle_security' => 0.0 - $this->getBottleSecurityPayable($supplierId, $date),
         ];
 
         return $parts + ['total' => array_sum($parts)];

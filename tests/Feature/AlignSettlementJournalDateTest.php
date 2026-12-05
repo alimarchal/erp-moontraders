@@ -6,6 +6,8 @@ use App\Models\InventoryLedgerEntry;
 use App\Models\JournalEntry;
 use App\Models\Product;
 use App\Models\SalesSettlement;
+use App\Models\ScheduledTask;
+use App\Services\DayEnd\DayEndRunner;
 
 /**
  * A few settlements were posted under a mistyped date that was later corrected on the settlement but not on its
@@ -60,4 +62,14 @@ it('leaves a settlement alone when a closed period covers one of the dates', fun
         ->assertSuccessful();
 
     expect($this->journal->fresh()->entry_date->toDateString())->toBe('2026-09-24');
+});
+
+it('makes the same repair as a step of the day-end run', function () {
+    $runner = app(DayEndRunner::class);
+    $run = $runner->execute($runner->queue(ScheduledTask::where('catalog_key', 'align-settlement-journals')->sole(), 'schedule'));
+
+    expect($run->status)->toBe('succeeded')
+        ->and($run->output)->toContain('2026-09-24 → 2026-08-24')
+        ->and($this->journal->fresh()->entry_date->toDateString())->toBe('2026-08-24')
+        ->and($this->stockLine->fresh()->date->toDateString())->toBe('2026-08-24');
 });

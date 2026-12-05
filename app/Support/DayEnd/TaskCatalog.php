@@ -53,6 +53,31 @@ class TaskCatalog
             'timeout' => 30,
             'fields' => [],
         ],
+        // The two settlement repairs run after the backup and before the stock jobs, so the stock history is rebuilt
+        // over what they move. They are not held in one transaction: each lifts the journal guard trigger for a
+        // moment, and creating a trigger commits any open transaction. Each settlement is moved in its own.
+        'redate-reversals' => [
+            'command' => 'sales-settlement:redate-reversals',
+            'name' => 'Put settlement reversals on the posting date',
+            'urdu' => 'سیٹلمنٹ ریورسل کو اصل تاریخ پر لانا',
+            'description' => 'Moves the reversal of a reverted settlement onto the date of the posting it undoes, so that day is not counted twice in the cash register and the ledger. Changes nothing when every reversal is already on its date, and skips a closed accounting period.',
+            'company_scoped' => false,
+            'timeout' => 30,
+            'fields' => [
+                'dry-run' => ['type' => 'bool', 'label' => 'Dry run (show, do not save)', 'default' => true, 'manual_only' => true],
+            ],
+        ],
+        'align-settlement-journals' => [
+            'command' => 'sales-settlement:align-journal-date',
+            'name' => 'Put settlement journals on the settlement date',
+            'urdu' => 'سیٹلمنٹ جرنل کو سیٹلمنٹ کی تاریخ پر لانا',
+            'description' => 'Moves the journal entry of a posted settlement, with its stock and customer rows, onto the settlement date when the date was corrected after posting, so the cash of that day is in the ledger on that day. Changes nothing when every journal is on its date, and skips a closed accounting period.',
+            'company_scoped' => false,
+            'timeout' => 30,
+            'fields' => [
+                'dry-run' => ['type' => 'bool', 'label' => 'Dry run (show, do not save)', 'default' => true, 'manual_only' => true],
+            ],
+        ],
         'inventory-snapshot' => [
             'command' => 'inventory:snapshot',
             'name' => 'Stock snapshot for today',

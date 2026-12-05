@@ -7,7 +7,7 @@
     // the file time is added so a browser never keeps showing an older screenshot under the same name
     $shot = fn (string $file) => asset('icons-images/day-end-help/'.$file.'.jpg').'?v='.(@filemtime(public_path('icons-images/day-end-help/'.$file.'.jpg')) ?: 1);
     $sections = [
-        'what' => 'یہ کیا ہے', 'where' => 'کہاں ملتا ہے', 'status' => 'اوپر کے چار کارڈ', 'steps' => 'رات کے سٹیپ',
+        'what' => 'یہ کیا ہے', 'where' => 'کہاں ملتا ہے', 'status' => 'اوپر کے چار کارڈ', 'steps' => 'رات کے سٹیپ', 'repairs' => 'سیٹلمنٹ کی مرمت: فرق آئے تو کیا کریں',
         'settings' => 'وقت اور سیٹنگ', 'run-all' => 'پورا ڈے اینڈ ابھی چلانا', 'run-now' => 'ایک کام ابھی چلانا (دن اور تاریخیں)',
         'add' => 'کمپنی کا اپنا سٹیپ', 'own-time' => 'اپنے وقت والے کام', 'history' => 'ہسٹری اور آؤٹ پٹ',
         'access' => 'اجازتیں اور کمپنیاں', 'safety' => 'حفاظت: ٹرانزیکشن، لاک، چھوٹا ہوا وقت', 'bugs' => 'پرانے نظام کی خرابیاں اور حل',
@@ -124,11 +124,13 @@
                     <tr><th>#</th><th>سٹیپ</th><th>کیا کرتا ہے</th><th>ڈیٹا بدلتا ہے؟</th><th>ایک کمپنی کے لیے؟</th></tr>
                     <tr><td>۱</td><td>ڈیٹا بیس کا بیک اپ <span class="en">backup:run --only-db</span></td><td>ڈیٹا بیس کی فائل بنا کر بیک اپ ڈسک پر رکھتا ہے۔</td><td>نہیں</td><td>نہیں</td></tr>
                     <tr><td>۲</td><td>پرانے بیک اپ ہٹانا <span class="en">backup:clean</span></td><td>پرانے بیک اپ قاعدے کے مطابق ہٹاتا ہے تاکہ ڈسک نہ بھرے۔ (پہلے یہ کبھی نہیں چلتا تھا۔)</td><td>نہیں</td><td>نہیں</td></tr>
-                    <tr><td>۳</td><td>آج کے اسٹاک کی تصویر <span class="en">inventory:snapshot</span></td><td>آج رات کا ہر پروڈکٹ کا اسٹاک اور قیمت محفوظ کرتا ہے۔</td><td>ہاں</td><td>نہیں</td></tr>
-                    <tr><td>۴</td><td>اسٹاک کی تاریخ دوبارہ بنانا <span class="en">inventory:snapshots:rebuild</span></td><td>پچھلے <b>۹۰ دن</b> (وین سمیت) کی روزانہ اسٹاک تصویریں لیجر سے دوبارہ بناتا ہے، اور پچھلے <b>۳ دن</b> میں پوسٹ ہوئی پرانی تاریخ کی دستاویز جہاں سے شروع ہو وہاں تک پیچھے جاتا ہے۔</td><td>ہاں</td><td>ہاں</td></tr>
-                    <tr><td>۵</td><td>چار جگہوں پر اسٹاک کی جانچ <span class="en">inventory:verify-consistency</span></td><td>لیجر، بیچ، ویلیوایشن اور کرنٹ اسٹاک میں ہر پروڈکٹ کی مقدار ایک جیسی ہے یا نہیں۔ صرف رپورٹ کرتا ہے، خود ٹھیک نہیں کرتا۔</td><td>نہیں</td><td>ہاں</td></tr>
-                    <tr><td>۶</td><td>جی آر این کی قیمت کی جانچ <span class="en">inventory:verify-costs</span></td><td>ہر جی آر این لائن کی قیمت اس کی موومنٹ اور بیچ سے ملتی ہے یا نہیں۔</td><td>نہیں</td><td>نہیں</td></tr>
-                    <tr><td>۷</td><td>اسٹاک اور جنرل لیجر <span class="en">accounting:reconcile-stock-gl</span></td><td>اسٹاک کی کل قیمت انوینٹری کھاتے کے بیلنس سے ملاتا ہے۔ <b>۵۰۰۰ روپے</b> تک کا فرق نظر انداز۔</td><td>نہیں</td><td>نہیں</td></tr>
+                    <tr><td>۳</td><td>سیٹلمنٹ ریورسل کو اصل تاریخ پر لانا <span class="en">sales-settlement:redate-reversals</span></td><td>واپس کی گئی سیٹلمنٹ کا ریورسل اسی تاریخ پر لاتا ہے جس کی پوسٹنگ وہ ختم کرتا ہے، تاکہ وہ دن کیش رجسٹر اور لیجر میں دو بار نہ گنا جائے۔ <a href="#repairs">تفصیل</a></td><td>ہاں</td><td>نہیں</td></tr>
+                    <tr><td>۴</td><td>سیٹلمنٹ جرنل کو سیٹلمنٹ کی تاریخ پر لانا <span class="en">sales-settlement:align-journal-date</span></td><td>پوسٹ کے بعد سیٹلمنٹ کی تاریخ درست کی گئی ہو تو اس کا جرنل، اسٹاک اور کسٹمر لائنیں بھی اسی تاریخ پر لاتا ہے، تاکہ اس دن کا کیش لیجر میں اسی دن ہو۔ <a href="#repairs">تفصیل</a></td><td>ہاں</td><td>نہیں</td></tr>
+                    <tr><td>۵</td><td>آج کے اسٹاک کی تصویر <span class="en">inventory:snapshot</span></td><td>آج رات کا ہر پروڈکٹ کا اسٹاک اور قیمت محفوظ کرتا ہے۔</td><td>ہاں</td><td>نہیں</td></tr>
+                    <tr><td>۶</td><td>اسٹاک کی تاریخ دوبارہ بنانا <span class="en">inventory:snapshots:rebuild</span></td><td>پچھلے <b>۹۰ دن</b> (وین سمیت) کی روزانہ اسٹاک تصویریں لیجر سے دوبارہ بناتا ہے، اور پچھلے <b>۳ دن</b> میں پوسٹ ہوئی پرانی تاریخ کی دستاویز جہاں سے شروع ہو وہاں تک پیچھے جاتا ہے۔</td><td>ہاں</td><td>ہاں</td></tr>
+                    <tr><td>۷</td><td>چار جگہوں پر اسٹاک کی جانچ <span class="en">inventory:verify-consistency</span></td><td>لیجر، بیچ، ویلیوایشن اور کرنٹ اسٹاک میں ہر پروڈکٹ کی مقدار ایک جیسی ہے یا نہیں۔ صرف رپورٹ کرتا ہے، خود ٹھیک نہیں کرتا۔</td><td>نہیں</td><td>ہاں</td></tr>
+                    <tr><td>۸</td><td>جی آر این کی قیمت کی جانچ <span class="en">inventory:verify-costs</span></td><td>ہر جی آر این لائن کی قیمت اس کی موومنٹ اور بیچ سے ملتی ہے یا نہیں۔</td><td>نہیں</td><td>نہیں</td></tr>
+                    <tr><td>۹</td><td>اسٹاک اور جنرل لیجر <span class="en">accounting:reconcile-stock-gl</span></td><td>اسٹاک کی کل قیمت انوینٹری کھاتے کے بیلنس سے ملاتا ہے۔ <b>۵۰۰۰ روپے</b> تک کا فرق نظر انداز۔</td><td>نہیں</td><td>نہیں</td></tr>
                 </table>
                 <p>ہر سٹیپ کی قطار میں اس کا نام، چلنے والی پوری کمانڈ، پچھلے رن کا نتیجہ اور بٹن ہوتے ہیں:</p>
                 <table>
@@ -141,6 +143,20 @@
                 </table>
                 <p>نتیجے کے رنگ: <span class="badge b-ok">Succeeded</span> <span class="badge b-no">Failed</span> <span class="badge b-run">Running</span> <span class="badge b-wait">Queued</span> <span class="badge b-skip">Skipped</span></p>
                 <figure><img src="{{ $shot('05-nightly-steps') }}" alt="رات کے سٹیپ" loading="lazy"><figcaption>رات کے سٹیپ اور ان کے بٹن</figcaption></figure>
+            </section>
+
+            <section id="repairs">
+                <h2>سیٹلمنٹ کی مرمت: فرق آئے تو کیا کریں</h2>
+                <p>یہ دو سٹیپ بیک اپ کے بعد اور اسٹاک کے کاموں سے پہلے چلتے ہیں، تاکہ <span class="en">Reports → Cash Collection by Distributor</span> کا رجسٹر ہر دن کیش کھاتے <span class="en">1121</span> سے برابر رہے۔ کچھ ٹھیک کرنے کو نہ ہو تو یہ کچھ نہیں بدلتے اور آؤٹ پٹ میں <span class="en">nothing to do</span> لکھتے ہیں۔ بند اکاؤنٹنگ پیریڈ کی تاریخ کبھی نہیں بدلتے۔</p>
+                <table>
+                    <tr><th>آؤٹ پٹ میں کیا آیا</th><th>مطلب</th><th>کیا کریں</th></tr>
+                    <tr><td><span class="en">nothing to do</span></td><td>سب درست ہے۔</td><td>کچھ نہیں۔</td></tr>
+                    <tr><td>سیٹلمنٹ نمبر، <span class="en">2026-09-24 → 2026-08-24</span> اور ٹیبل کی قطاریں</td><td>یہ جرنل یا ریورسل غلط تاریخ پر ہے اور اتنی قطاریں منتقل ہوں گی (یا ہو گئیں)۔</td><td><span class="en">Dry run</span> میں: فہرست دیکھیں، پھر <span class="en">Dry run</span> کا ٹک ہٹا کر دوبارہ <span class="en">Run now</span>۔ رات کو یہ خود ہو جاتا ہے۔ پھر <span class="en">Rebuild stock history</span> اس تاریخ سے چلائیں (رات کا سٹیپ ۹۰ دن خود کرتا ہے)۔</td></tr>
+                    <tr><td><span class="en">skipped: a closed accounting period covers one of the dates</span></td><td>ایک تاریخ بند پیریڈ میں ہے، اس لیے کچھ نہیں بدلا۔</td><td>اکاؤنٹنٹ فیصلہ کرے: پیریڈ دوبارہ کھولے اور سٹیپ چلائے، یا نئے پیریڈ میں درستی کا جرنل بنائے۔</td></tr>
+                    <tr><td><span class="en">cannot create triggers … Nothing was changed</span></td><td>ڈیٹا بیس یوزر کو ٹرگر بنانے کی اجازت نہیں، اس لیے کچھ نہیں بدلا۔</td><td>سرور پر ڈیٹا بیس یوزر کو <span class="en">TRIGGER</span> کی اجازت دیں، یا <span class="en">log_bin_trust_function_creators = 1</span> لگائیں، پھر دوبارہ چلائیں۔</td></tr>
+                </table>
+                <div class="note">ہاتھ سے <span class="en">Run now</span> کریں تو <span class="en">Dry run</span> پہلے سے ٹک ہوتا ہے: پہلے دیکھیں، پھر ٹک ہٹا کر چلائیں۔ رات والا سٹیپ ہمیشہ اصل میں چلتا ہے، اور اس سے پہلے بیک اپ بن چکا ہوتا ہے۔ نہ چاہیں تو سٹیپ <span class="en">Switch off</span> کر دیں۔</div>
+                <p>دونوں سٹیپ چلنے کے بعد بھی رجسٹر کی <span class="en">difference</span> لائن <b>0.00</b> نہ ہو تو اس دن کیش کھاتے میں ہاتھ سے بنا جرنل دیکھیں (مثلاً سیٹلمنٹ کے بغیر وصولی)۔ وہ رجسٹر میں خود نہیں آتا؛ اکاؤنٹنٹ اسے دیکھ کر فیصلہ کرے۔</p>
             </section>
 
             <section id="settings">

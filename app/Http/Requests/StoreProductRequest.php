@@ -60,6 +60,7 @@ class StoreProductRequest extends FormRequest
             'valuation_method' => ['required', Rule::in(Product::VALUATION_METHODS)],
             'reorder_level' => ['nullable', 'numeric', 'min:0'],
             'unit_sell_price' => ['nullable', 'numeric', 'min:0'],
+            'domestic_selling_price' => ['nullable', 'numeric', 'min:0'],
             'cost_price' => ['nullable', 'numeric', 'min:0'],
             'expiry_price' => ['nullable', 'numeric', 'min:0'],
             'is_powder' => ['nullable', 'boolean'],

@@ -9,6 +9,7 @@ $cancelUrl = $cancelUrl ?? route('products.index');
 $submitLabel = $submitLabel ?? 'Save product';
 
 $val = fn (string $field, $default = null) => old($field, optional($product)->{$field} ?? $default);
+$showDomesticRate = (bool) optional($supplierOptions->firstWhere('id', (int) $val('supplier_id', 0)))->has_domestic_rate;
 @endphp
 
 <style>
@@ -76,7 +77,7 @@ $val = fn (string $field, $default = null) => old($field, optional($product)->{$
                     <select id="supplier_id" name="supplier_id" class="js-select2">
                         <option value="">Not linked</option>
                         @foreach ($supplierOptions as $supplier)
-                            <option value="{{ $supplier->id }}" @selected((int) $val('supplier_id', 0) === $supplier->id)>{{ $supplier->supplier_name }}</option>
+                            <option value="{{ $supplier->id }}" data-domestic-rate="{{ $supplier->has_domestic_rate ? 1 : 0 }}" @selected((int) $val('supplier_id', 0) === $supplier->id)>{{ $supplier->supplier_name }}</option>
                         @endforeach
                     </select>
                     @error('supplier_id') <p class="uf-error">{{ $message }}</p> @enderror
@@ -203,6 +204,12 @@ $val = fn (string $field, $default = null) => old($field, optional($product)->{$
                     <input id="unit_sell_price" type="number" name="unit_sell_price" step="0.01" min="0" value="{{ $val('unit_sell_price') }}" placeholder="1200">
                     @error('unit_sell_price') <p class="uf-error">{{ $message }}</p> @enderror
                 </div>
+                <div class="uf-field" id="pf-domestic-field" data-testid="product-domestic-rate" @style(['display:none' => ! $showDomesticRate])>
+                    <label for="domestic_selling_price">Domestic selling price</label>
+                    <input id="domestic_selling_price" type="number" name="domestic_selling_price" step="0.01" min="0" value="{{ $val('domestic_selling_price') }}" placeholder="420">
+                    <p class="uf-hint" style="font-size:12px;color:#64748b;margin-top:4px">Second rate for the same product (e.g. Nestle 19L Domestic). Shown only for a supplier with “Commercial and Domestic rates” turned on (Settings → Suppliers).</p>
+                    @error('domestic_selling_price') <p class="uf-error">{{ $message }}</p> @enderror
+                </div>
                 <div class="uf-field">
                     <label for="expiry_price">Expiry price</label>
                     <input id="expiry_price" type="number" name="expiry_price" step="0.01" min="0" value="{{ $val('expiry_price') }}" placeholder="900">
@@ -267,3 +274,25 @@ $val = fn (string $field, $default = null) => old($field, optional($product)->{$
         ppc.addEventListener('input', refresh); upp.addEventListener('input', refresh); refresh();
     })();
 </script>
+
+{{-- Show the Domestic selling price only while the chosen supplier sells at Commercial and Domestic rates. --}}
+@push('scripts')
+    <script>
+        $(function () {
+            const $supplier = $('#supplier_id');
+            const field = document.getElementById('pf-domestic-field');
+
+            if (! $supplier.length || ! field) {
+                return;
+            }
+
+            const syncDomesticField = () => {
+                const sellsAtTwoRates = String($supplier.find('option:selected').data('domestic-rate')) === '1';
+                field.style.display = sellsAtTwoRates ? '' : 'none';
+            };
+
+            $supplier.on('change', syncDomesticField);
+            syncDomesticField();
+        });
+    </script>
+@endpush

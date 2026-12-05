@@ -17,6 +17,7 @@ class SalesSettlementItem extends Model
         'product_id',
         'quantity_issued',
         'quantity_sold',
+        'quantity_sold_domestic',
         'quantity_returned',
         'quantity_shortage',
         'unit_selling_price',
@@ -28,6 +29,7 @@ class SalesSettlementItem extends Model
     protected $casts = [
         'quantity_issued' => 'decimal:3',
         'quantity_sold' => 'decimal:3',
+        'quantity_sold_domestic' => 'decimal:3',
         'quantity_returned' => 'decimal:3',
         'quantity_shortage' => 'decimal:3',
         'unit_selling_price' => 'decimal:2',

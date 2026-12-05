@@ -355,6 +355,7 @@
             'returned_value' => 0,
             'shortage_qty' => 0,
             'shortage_value' => 0,
+            'domestic_premium' => 0,
         ];
 
         foreach ($settlement->items as $item) {
@@ -371,7 +372,8 @@
                     $valueTotals['issued_qty'] += $issuedQty;
                     $valueTotals['issued_value'] += $issuedQty * $price;
                     $valueTotals['sold_qty'] += $soldQty;
-                    $valueTotals['sold_value'] += $soldQty * $price;
+                    $valueTotals['sold_value'] += $batch->salesValue();
+                    $valueTotals['domestic_premium'] += $batch->salesValue() - $soldQty * $price;
                     $valueTotals['returned_qty'] += $returnedQty;
                     $valueTotals['returned_value'] += $returnedQty * $price;
                     $valueTotals['shortage_qty'] += $shortageQty;
@@ -397,7 +399,8 @@
         $totalAvailableQty = $valueTotals['bf_in_qty'] + $valueTotals['issued_qty'];
         $totalAvailableValue = $valueTotals['bf_in_value'] + $valueTotals['issued_value'];
         $bfOutQty = $totalAvailableQty - $valueTotals['sold_qty'] - $valueTotals['returned_qty'] - $valueTotals['shortage_qty'];
-        $bfOutValue = $totalAvailableValue - $valueTotals['sold_value'] - $valueTotals['returned_value'] - $valueTotals['shortage_value'];
+        // Stock left on the van is valued at the batch rate, so the Domestic premium is added back.
+        $bfOutValue = $totalAvailableValue - $valueTotals['sold_value'] + $valueTotals['domestic_premium'] - $valueTotals['returned_value'] - $valueTotals['shortage_value'];
     @endphp
 
     @include('settings.partials.ui-style')
@@ -635,7 +638,16 @@
                                         <span class="text-xs text-gray-400">No batch data</span>
                                     @endif
                                 </td>
-                                <td class="text-right font-bold">{{ number_format($item->quantity_sold, 2) }}</td>
+                                <td class="text-right font-bold">
+                                    {{ number_format($item->quantity_sold, 2) }}
+                                    @if ((float) $item->quantity_sold_domestic > 0)
+                                        @php $domesticRate = $item->batches->whereNotNull('domestic_selling_price')->first()?->domestic_selling_price; @endphp
+                                        <div class="text-xs font-normal text-amber-800 whitespace-nowrap" data-testid="sold-split">
+                                            Commercial {{ number_format($item->quantity_sold - $item->quantity_sold_domestic, 0) }}
+                                            · Domestic {{ number_format($item->quantity_sold_domestic, 0) }}@if ($domesticRate !== null) at {{ number_format($domesticRate, 2) }}@endif
+                                        </div>
+                                    @endif
+                                </td>
                                 <td class="text-right">{{ number_format($item->quantity_returned, 2) }}</td>
                                 <td class="text-right {{ $item->quantity_shortage > 0 ? 'text-red-600 font-bold' : '' }}">
                                     {{ number_format($item->quantity_shortage, 2) }}

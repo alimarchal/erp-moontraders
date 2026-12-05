@@ -129,6 +129,11 @@
                             💡 Tip: When you enter Sold quantity, the remaining will auto-calculate. You can then adjust
                             Returned and Shortage as needed.
                         </p>
+                        <p class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded mt-2 p-2" style="display: none;" id="domesticRateHelpText" data-testid="domestic-rate-help">
+                            Two rates: type every bottle sold in <b>Sold</b>, then the Domestic bottles in the yellow <b>Domestic</b> box under it.
+                            The rest are Commercial at the batch rate.
+                            <button type="button" class="underline font-semibold" onclick="window.dispatchEvent(new CustomEvent('ss-help-section', { detail: { section: 'rates' } }))">How it works (Urdu)</button>
+                        </p>
                     </div>
 
 
@@ -1196,6 +1201,8 @@
                     }
                 }
 
+                clampDomesticQuantity(itemIndex, batchIndex, sold);
+
                 // Update product totals
                 updateProductTotals(itemIndex);
             }
@@ -1220,6 +1227,45 @@
                     warningEl.innerHTML = `<i class="fas fa-info-circle mr-1"></i>Auto-adjusted (Max: ${maxAvailable})`;
                     warningEl.style.display = 'block';
                 }
+            }
+
+            // Commercial / Domestic split (one product sold at two rates, e.g. Nestle 19L).
+            // Domestic is a part of Sold: it can never be more than the bottles sold on the line.
+            function clampDomesticQuantity(itemIndex, batchIndex, sold) {
+                const domesticInput = document.querySelector(`input[name="items[${itemIndex}][batches][${batchIndex}][quantity_sold_domestic]"]`);
+                if (!domesticInput) return;
+
+                let domestic = Math.round(parseFloat(domesticInput.value) || 0);
+                if (domestic < 0 || domestic > sold) {
+                    domestic = Math.min(Math.max(domestic, 0), sold);
+                    domesticInput.value = domestic;
+                }
+
+                const commercialInfo = document.getElementById(`commercial-qty-${itemIndex}-${batchIndex}`);
+                if (commercialInfo) commercialInfo.textContent = `Commercial ${sold - domestic}`;
+            }
+
+            // The Domestic box shown under Sold when the product has a Domestic rate.
+            function domesticSoldBox(itemIndex, batchIndex, rate, value = 0) {
+                if (rate === null || rate === undefined || rate === '') return '';
+                const domesticRate = parseFloat(rate);
+
+                return `
+                    <div class="mt-1 rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-xs text-amber-800"
+                        title="How many of the sold bottles went at the Domestic rate. The rest are Commercial at the batch rate.">
+                        <div class="font-semibold whitespace-nowrap">Domestic @ ${domesticRate.toFixed(2)}</div>
+                        <input type="number"
+                            name="items[${itemIndex}][batches][${batchIndex}][quantity_sold_domestic]"
+                            class="domestic-input w-full text-right border-amber-300 rounded text-xs px-1 py-0.5"
+                            data-item-index="${itemIndex}"
+                            data-batch-index="${batchIndex}"
+                            data-domestic-rate="${domesticRate}"
+                            min="0"
+                            step="1"
+                            value="${Math.round(parseFloat(value) || 0)}"
+                            oninput="calculateBatchBalance(${itemIndex}, ${batchIndex})">
+                        <div id="commercial-qty-${itemIndex}-${batchIndex}" class="text-gray-600 whitespace-nowrap"></div>
+                    </div>`;
             }
 
             // Hide quantity warning
@@ -1340,6 +1386,25 @@
                     }
                 });
 
+                // Domestic bottles are part of Sold but valued at the Domestic rate instead of the batch rate.
+                const grandSoldValueAtBatchRate = grandSoldValue;
+                let grandSoldDomestic = 0;
+                let grandSoldDomesticValue = 0;
+                document.querySelectorAll('.domestic-input').forEach(input => {
+                    const domestic = Math.round(parseFloat(input.value) || 0);
+                    if (domestic <= 0) return;
+
+                    const itemIdx = input.dataset.itemIndex;
+                    const batchIdx = input.dataset.batchIndex;
+                    const priceInput = document.querySelector(`input[name="items[${itemIdx}][batches][${batchIdx}][selling_price]"]`);
+                    const batchPrice = priceInput ? parseFloat(priceInput.value) || 0 : 0;
+                    const domesticRate = parseFloat(input.dataset.domesticRate) || 0;
+
+                    grandSoldDomestic += domestic;
+                    grandSoldDomesticValue += domestic * domesticRate;
+                    grandSoldValue += domestic * (domesticRate - batchPrice);
+                });
+
                 // Get total issued and B/F (In) from hidden inputs
                 let grandBfIn = 0;
                 let grandBfInValue = 0;
@@ -1368,7 +1433,7 @@
                 // B/F (Out) = Issued - Sold - Returned - Shortage; B/F (In) is for information only
                 const grandTotalAvailable = grandIssued;
                 const grandBfOut = grandTotalAvailable - grandSold - grandReturned - grandShortage;
-                const grandBfOutValue = grandIssuedValue - grandSoldValue - grandReturnValue - grandShortageValue;
+                const grandBfOutValue = grandIssuedValue - grandSoldValueAtBatchRate - grandReturnValue - grandShortageValue;
 
                 // Update quantity displays with null checks
                 const soldEl = document.getElementById('grandTotalSold');
@@ -1378,7 +1443,11 @@
                 const bfInEl = document.getElementById('grandTotalBFIn');
                 const issuedEl = document.getElementById('grandTotalIssued');
 
-                if (soldEl) soldEl.textContent = grandSold;
+                if (soldEl) {
+                    soldEl.innerHTML = grandSoldDomestic > 0
+                        ? `${grandSold}<div class="text-xs font-normal text-amber-800 whitespace-nowrap">Com ${grandSold - grandSoldDomestic} · Dom ${grandSoldDomestic}</div>`
+                        : `${grandSold}`;
+                }
                 if (returnedEl) returnedEl.textContent = grandReturned;
                 if (shortageEl) shortageEl.textContent = grandShortage;
                 if (issuedEl) issuedEl.textContent = grandIssued;
@@ -1407,7 +1476,11 @@
                 const issuedValueEl = document.getElementById('grandTotalIssuedValue');
                 const bfInValueEl = document.getElementById('grandTotalBFInValue');
 
-                if (soldValueEl) soldValueEl.textContent = formatPKR(grandSoldValue);
+                if (soldValueEl) {
+                    soldValueEl.innerHTML = grandSoldDomestic > 0
+                        ? `${formatPKR(grandSoldValue)}<div class="text-xs font-normal text-amber-800 whitespace-nowrap">Com ${formatPKR(grandSoldValue - grandSoldDomesticValue)} · Dom ${formatPKR(grandSoldDomesticValue)}</div>`
+                        : formatPKR(grandSoldValue);
+                }
                 if (returnValueEl) returnValueEl.textContent = formatPKR(grandReturnValue);
                 if (shortageValueEl) shortageValueEl.textContent = formatPKR(grandShortageValue);
                 if (balanceValueEl) balanceValueEl.textContent = formatPKR(grandBfOutValue);
@@ -1706,6 +1779,8 @@
                 document.getElementById('settlementItemsBody').innerHTML = '';
                 document.getElementById('settlementTableContainer').style.display = 'none';
                 document.getElementById('settlementHelpText').style.display = 'none';
+                const domesticRateHelp = document.getElementById('domesticRateHelpText');
+                if (domesticRateHelp) domesticRateHelp.style.display = 'none';
                 document.getElementById('noItemsMessage').style.display = 'block';
                 document.getElementById('noItemsMessage').innerHTML = 'Select a Goods Issue to load product details';
                 document.getElementById('expenseAndSalesSummarySection').style.display = 'none';
@@ -1877,6 +1952,7 @@
                                                                                                                                                                                                                                 step="1"
                                                                                                                                                                                                                                 value="${Math.round(parseFloat(batch.quantity))}"
                                                                                                                                                                                                                                 oninput="calculateBatchBalance(${index}, ${batchIdx}, 'sold')">
+${domesticSoldBox(index, batchIdx, item.domestic_selling_price)}
                                                                                                                                                                                                                         </td>
                                                                                                                                                                                                                         <td class="py-1 px-1 text-right">
                                                                                                                                                                                                                             <input type="number"
@@ -1935,6 +2011,8 @@
                         document.getElementById('noItemsMessage').style.display = 'none';
                         document.getElementById('settlementTableContainer').style.display = 'block';
                         document.getElementById('settlementHelpText').style.display = 'block';
+                        const domesticRateHelp = document.getElementById('domesticRateHelpText');
+                        if (domesticRateHelp) domesticRateHelp.style.display = items.some(item => item.domestic_selling_price != null) ? 'block' : 'none';
                         document.getElementById('expenseAndSalesSummarySection').style.display = 'block';
                         const salesSummarySection = document.getElementById('salesSummarySection');
                         if (salesSummarySection) salesSummarySection.style.display = 'block';

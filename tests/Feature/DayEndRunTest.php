@@ -66,7 +66,8 @@ function dayEndCompanyUser(Supplier $supplier, array $permissions = ['day-end-vi
 
 it('carries the old nightly schedule over as one ordered day-end run and two own-time jobs', function () {
     expect(ScheduledTask::query()->dayEnd()->pluck('catalog_key')->all())->toBe([
-        'backup', 'backup-clean', 'inventory-snapshot', 'snapshot-rebuild', 'verify-consistency', 'verify-costs', 'reconcile-stock-gl',
+        'backup', 'backup-clean', 'redate-reversals', 'align-settlement-journals', 'inventory-snapshot', 'snapshot-rebuild',
+        'verify-consistency', 'verify-costs', 'reconcile-stock-gl',
     ])
         ->and(ScheduledTask::where('catalog_key', 'snapshot-rebuild')->first()->commandLine())
         ->toBe('inventory:snapshots:rebuild --days=90 --with-vans --include-backdated=3')
@@ -92,10 +93,11 @@ it('starts the day-end run once at its time and runs the steps in order', functi
     expect($runner->tick(Carbon::parse('2026-12-04 23:41'))['day_end'])->toBeFalse();
 
     expect(array_column($calls->getArrayCopy(), 0))->toBe([
-        'backup:run', 'backup:clean', 'inventory:snapshot', 'inventory:snapshots:rebuild',
+        'backup:run', 'backup:clean', 'sales-settlement:redate-reversals', 'sales-settlement:align-journal-date',
+        'inventory:snapshot', 'inventory:snapshots:rebuild',
         'inventory:verify-consistency', 'inventory:verify-costs', 'accounting:reconcile-stock-gl',
     ])
-        ->and(ScheduledTaskRun::where('trigger', 'schedule')->where('status', 'succeeded')->count())->toBe(7)
+        ->and(ScheduledTaskRun::where('trigger', 'schedule')->where('status', 'succeeded')->count())->toBe(9)
         ->and(ScheduledTaskRun::distinct()->count('batch'))->toBe(1)
         ->and(ScheduledTaskRun::where('catalog_key', 'snapshot-rebuild')->value('output'))->toBe('ran inventory:snapshots:rebuild');
 });
@@ -262,8 +264,30 @@ it('runs the queued runs of a Run now, in order', function () {
 
     (new RunDayEndJobs($runs->pluck('id')->all()))->handle(app(DayEndRunner::class));
 
-    expect($calls)->toHaveCount(7)
-        ->and(ScheduledTaskRun::where('status', 'succeeded')->count())->toBe(7);
+    expect($calls)->toHaveCount(9)
+        ->and(ScheduledTaskRun::where('status', 'succeeded')->count())->toBe(9);
+});
+
+it('offers the settlement repairs as a dry run when run by hand, and runs them for real at night', function () {
+    Bus::fake();
+    $this->actingAs(dayEndSuperAdmin());
+    $task = ScheduledTask::where('catalog_key', 'align-settlement-journals')->first();
+
+    Livewire::test(DayEndRun::class)
+        ->call('openRun', $task->id)
+        ->call('runTask')
+        ->assertHasNoErrors()
+        ->call('openRun', $task->id)
+        ->set('runOptions.dry-run', false)
+        ->call('runTask')
+        ->assertHasNoErrors();
+
+    expect(ScheduledTaskRun::orderBy('id')->pluck('command_line')->all())->toBe([
+        'sales-settlement:align-journal-date --dry-run',
+        'sales-settlement:align-journal-date',
+    ])
+        ->and($task->commandLine())->toBe('sales-settlement:align-journal-date')
+        ->and(ScheduledTask::where('catalog_key', 'redate-reversals')->first()->commandLine())->toBe('sales-settlement:redate-reversals');
 });
 
 it('refuses Run now to a user who may only view', function () {
@@ -346,7 +370,7 @@ it('shows a user who may only run jobs nothing but the Run now buttons', functio
 it('gives the whole-system jobs only to a user with all companies', function () {
     $this->actingAs(dayEndCompanyUser(Supplier::factory()->create(), ['day-end-view', 'day-end-run', 'day-end-all-companies']));
 
-    expect(Livewire::test(DayEndRun::class)->get('dayEndTasks'))->toHaveCount(7);
+    expect(Livewire::test(DayEndRun::class)->get('dayEndTasks'))->toHaveCount(9);
 });
 
 it('lets a company user add a step for their own company but not change a shared one or the nightly time', function () {
@@ -455,5 +479,6 @@ it('moves a day-end step up the order', function () {
 
     Livewire::test(DayEndRun::class)->call('move', $snapshot->id, 'up');
 
-    expect(ScheduledTask::query()->dayEnd()->pluck('catalog_key')->take(3)->all())->toBe(['backup', 'inventory-snapshot', 'backup-clean']);
+    expect(ScheduledTask::query()->dayEnd()->pluck('catalog_key')->take(5)->all())
+        ->toBe(['backup', 'backup-clean', 'redate-reversals', 'inventory-snapshot', 'align-settlement-journals']);
 });

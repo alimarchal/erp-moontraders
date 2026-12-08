@@ -300,8 +300,8 @@
                             Returned and Shortage as needed.
                         </p>
                         <p class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded mt-2 p-2" style="display: none;" id="domesticRateHelpText" data-testid="domestic-rate-help">
-                            Two rates: type every bottle sold in <b>Sold</b>, then the Domestic bottles in the yellow <b>Domestic</b> box under it.
-                            The rest are Commercial at the batch rate.
+                            Two rates: <b>Sold</b> is every bottle sold; type the Domestic bottles in the yellow <b>Domestic</b> box under it.
+                            The rest are Commercial at the batch rate. Domestic more than Sold raises Sold, up to the bottles issued.
                             <button type="button" class="underline font-semibold" onclick="window.dispatchEvent(new CustomEvent('ss-help-section', { detail: { section: 'rates' } }))">How it works (Urdu)</button>
                         </p>
                     </div>
@@ -1379,6 +1379,7 @@
                     $giSelect.val(null).trigger('change');
                     $('#settlementTableContainer').hide();
                     $('#settlementItemsBody').empty();
+                    removeSettlementHiddenFields();
                     $('#noItemsMessage').show().text('Select a Goods Issue to load product details');
                     $('#expenseAndSalesSummarySection').hide();
                     window.dispatchEvent(new CustomEvent('supplier-advance-tax-mode-updated'));
@@ -1467,6 +1468,13 @@
             });
 
 
+            // Product and batch hidden fields live outside the table. Remove the ones of a previously loaded
+            // goods issue, or the calculations would keep reading its stale issued quantities and prices.
+            function removeSettlementHiddenFields() {
+                document.querySelectorAll('#settlementForm .hidden-fields-container, #settlementForm .batch-hidden-fields')
+                    .forEach(el => el.remove());
+            }
+
             // Track which field was last changed for smart auto-adjustment
             let lastChangedField = {};
 
@@ -1494,6 +1502,18 @@
 
                 // B/F (In) is shown for information only: a line can settle at most what was issued on it.
                 const totalAvailable = issued;
+
+                // Domestic is a part of Sold. Typing more Domestic bottles than Sold raises Sold to match,
+                // up to the bottles still free on the line (Issued - Returned - Shortage), instead of
+                // snapping Domestic back to Sold (which left Domestic stuck at 0 once Sold was 0).
+                if (changedField === 'domestic') {
+                    const domesticInput = document.querySelector(`input[name="items[${itemIndex}][batches][${batchIndex}][quantity_sold_domestic]"]`);
+                    const domestic = Math.round(parseFloat(domesticInput?.value) || 0);
+                    if (domestic > sold) {
+                        sold = Math.min(domestic, Math.max(0, totalAvailable - returned - shortage));
+                        soldInput.value = sold;
+                    }
+                }
 
                 // Auto-adjust: Sold + Returned + Shortage cannot exceed Total Available
                 const totalUsed = sold + returned + shortage;
@@ -1616,7 +1636,7 @@
                             min="0"
                             step="1"
                             value="${Math.round(parseFloat(value) || 0)}"
-                            oninput="calculateBatchBalance(${itemIndex}, ${batchIndex})">
+                            oninput="calculateBatchBalance(${itemIndex}, ${batchIndex}, 'domestic')">
                         <div id="commercial-qty-${itemIndex}-${batchIndex}" class="text-gray-600 whitespace-nowrap"></div>
                     </div>`;
             }
@@ -2132,6 +2152,7 @@
             // Helper function to clear settlement form
             function clearSettlementForm() {
                 document.getElementById('settlementItemsBody').innerHTML = '';
+                removeSettlementHiddenFields();
                 document.getElementById('settlementTableContainer').style.display = 'none';
                 document.getElementById('settlementHelpText').style.display = 'none';
                 const domesticRateHelp = document.getElementById('domesticRateHelpText');
@@ -2222,6 +2243,7 @@
 
                         const settlementItemsBody = document.getElementById('settlementItemsBody');
                         settlementItemsBody.innerHTML = '';
+                        removeSettlementHiddenFields();
 
                         let grandTotal = 0;
 

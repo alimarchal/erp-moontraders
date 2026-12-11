@@ -46,7 +46,8 @@ class GoodsReceiptNoteInvoiceTotalsTemplateExport implements FromArray, ShouldAu
         return Product::query()
             ->where('supplier_id', $this->supplierId)
             ->where('is_active', true)
-            ->orderBy('product_name')
+            // In the order the SKUs were imported, so the sheet follows the supplier's own list.
+            ->orderBy('id')
             ->get(['product_code', 'product_name', 'uom_conversion_factor'])
             ->map(fn (Product $product) => [
                 $product->product_code,

@@ -29,6 +29,12 @@
             'Powder product' => $product->is_powder ? 'Yes' : 'No',
         ],
     ];
+
+    if ($product->supplier?->has_domestic_rate) {
+        $groups['Pricing & stock']['Domestic selling price'] = $product->domestic_selling_price !== null
+            ? number_format((float) $product->domestic_selling_price, 2)
+            : '—';
+    }
 @endphp
 
 <x-app-layout>

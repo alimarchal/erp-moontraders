@@ -632,7 +632,7 @@ class Dashboard extends Component
     }
 
     /** Ledger balance formula used by the Supplier Ledger Register report. */
-    public const LEDGER_NET = 'opening_balance + online_amount - invoice_amount - expenses_amount + za_point_five_percent_amount + claim_adjust_amount';
+    public const LEDGER_NET = LedgerRegister::BALANCE_EXPRESSION;
 
     private function canSeeSupplierLedger(User $user): bool
     {
@@ -988,6 +988,7 @@ class Dashboard extends Component
                 'claims' => (float) $parts['claims'],
                 'expiry' => (float) $parts['powder_expiry'] + (float) $parts['liquid_expiry'],
                 'ledger' => (float) $parts['ledger'],
+                'bottle_security' => (float) $parts['bottle_security'],
             ]);
         };
 

@@ -324,7 +324,10 @@
         $paymentRounding = \App\Models\SalesSettlement::paymentRounding($theoreticalCashSales, $advanceTaxIncomeTotal);
         $isPaymentBreakdownExceeded = $theoreticalCashSales < 0 && $paymentRounding <= 0;
         $paymentBreakdownExcess = $isPaymentBreakdownExceeded ? abs($theoreticalCashSales) : 0.0;
-        $expectedCashGross = $theoreticalCashSales + $recoveryCash + $advanceTaxIncomeTotal;
+        // Empty bottle security (Nestle 19L): received less refunded is cash held for the supplier (2160), not sales.
+        $bottleSecurityNet = $settlement->netBottleSecurity();
+        $hasBottleSecurity = $settlement->bottleSecurities->isNotEmpty();
+        $expectedCashGross = $theoreticalCashSales + $recoveryCash + $advanceTaxIncomeTotal + $bottleSecurityNet;
         $expectedCashNet = $expectedCashGross + $paymentRounding - $totalDeductions;
 
         // Actual Physical Cash Collected
@@ -352,6 +355,7 @@
             'returned_value' => 0,
             'shortage_qty' => 0,
             'shortage_value' => 0,
+            'domestic_premium' => 0,
         ];
 
         foreach ($settlement->items as $item) {
@@ -368,7 +372,8 @@
                     $valueTotals['issued_qty'] += $issuedQty;
                     $valueTotals['issued_value'] += $issuedQty * $price;
                     $valueTotals['sold_qty'] += $soldQty;
-                    $valueTotals['sold_value'] += $soldQty * $price;
+                    $valueTotals['sold_value'] += $batch->salesValue();
+                    $valueTotals['domestic_premium'] += $batch->salesValue() - $soldQty * $price;
                     $valueTotals['returned_qty'] += $returnedQty;
                     $valueTotals['returned_value'] += $returnedQty * $price;
                     $valueTotals['shortage_qty'] += $shortageQty;
@@ -394,7 +399,8 @@
         $totalAvailableQty = $valueTotals['bf_in_qty'] + $valueTotals['issued_qty'];
         $totalAvailableValue = $valueTotals['bf_in_value'] + $valueTotals['issued_value'];
         $bfOutQty = $totalAvailableQty - $valueTotals['sold_qty'] - $valueTotals['returned_qty'] - $valueTotals['shortage_qty'];
-        $bfOutValue = $totalAvailableValue - $valueTotals['sold_value'] - $valueTotals['returned_value'] - $valueTotals['shortage_value'];
+        // Stock left on the van is valued at the batch rate, so the Domestic premium is added back.
+        $bfOutValue = $totalAvailableValue - $valueTotals['sold_value'] + $valueTotals['domestic_premium'] - $valueTotals['returned_value'] - $valueTotals['shortage_value'];
     @endphp
 
     @include('settings.partials.ui-style')
@@ -632,7 +638,16 @@
                                         <span class="text-xs text-gray-400">No batch data</span>
                                     @endif
                                 </td>
-                                <td class="text-right font-bold">{{ number_format($item->quantity_sold, 2) }}</td>
+                                <td class="text-right font-bold">
+                                    {{ number_format($item->quantity_sold, 2) }}
+                                    @if ((float) $item->quantity_sold_domestic > 0)
+                                        @php $domesticRate = $item->batches->whereNotNull('domestic_selling_price')->first()?->domestic_selling_price; @endphp
+                                        <div class="text-xs font-normal text-amber-800 whitespace-nowrap" data-testid="sold-split">
+                                            Commercial {{ number_format($item->quantity_sold - $item->quantity_sold_domestic, 0) }}
+                                            · Domestic {{ number_format($item->quantity_sold_domestic, 0) }}@if ($domesticRate !== null) at {{ number_format($domesticRate, 2) }}@endif
+                                        </div>
+                                    @endif
+                                </td>
                                 <td class="text-right">{{ number_format($item->quantity_returned, 2) }}</td>
                                 <td class="text-right {{ $item->quantity_shortage > 0 ? 'text-red-600 font-bold' : '' }}">
                                     {{ number_format($item->quantity_shortage, 2) }}
@@ -792,6 +807,49 @@
                         @endphp
 
                     </div> {{-- End of Expense Details Group --}}
+
+                    @if ($hasBottleSecurity)
+                        {{-- Empty Bottle Security: the supplier's money, posted to 2160, never to Sales --}}
+                        <div class="border-2 border-black rounded-lg px-2 pb-2 mt-4 ss-keep" data-testid="bottle-security-detail">
+                            <h3 class="font-bold text-md text-left text-black pb-1 flex items-center gap-2">Empty Bottle Security
+                                <span class="text-xs font-normal">(owed to {{ $settlement->supplier?->supplier_name }}; 2160 Empty Bottle Security Payable, not sales)</span>
+                                <x-settlement-section-help section="bottles" label="Empty Bottle Security" />
+                            </h3>
+                            <table class="w-full text-sm border border-black">
+                                <thead>
+                                    <tr class="bg-gray-100">
+                                        <th class="border border-black px-1 py-0.5 text-left">#</th>
+                                        <th class="border border-black px-1 py-0.5 text-left">Customer</th>
+                                        <th class="border border-black px-1 py-0.5 text-left">Type</th>
+                                        <th class="border border-black px-1 py-0.5 text-right">Bottles</th>
+                                        <th class="border border-black px-1 py-0.5 text-right">Rate</th>
+                                        <th class="border border-black px-1 py-0.5 text-right">Amount</th>
+                                        <th class="border border-black px-1 py-0.5 text-left">Note</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($settlement->bottleSecurities as $bottleSecurity)
+                                        <tr>
+                                            <td class="border border-black px-1 py-0.5">{{ $loop->iteration }}</td>
+                                            <td class="border border-black px-1 py-0.5">{{ $bottleSecurity->customer?->customer_name ?? 'Walk-in' }}</td>
+                                            <td class="border border-black px-1 py-0.5">{{ $bottleSecurity->isRefund() ? 'Refunded' : 'Received' }}</td>
+                                            <td class="border border-black px-1 py-0.5 text-right">{{ number_format($bottleSecurity->bottles) }}</td>
+                                            <td class="border border-black px-1 py-0.5 text-right">{{ number_format((float) $bottleSecurity->rate, 2) }}</td>
+                                            <td class="border border-black px-1 py-0.5 text-right {{ $bottleSecurity->isRefund() ? 'text-red-700' : '' }}">{{ number_format($bottleSecurity->signedAmount(), 2) }}</td>
+                                            <td class="border border-black px-1 py-0.5">{{ $bottleSecurity->notes }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                                <tfoot>
+                                    <tr class="font-bold bg-gray-50">
+                                        <td colspan="5" class="border border-black px-1 py-0.5 text-right">Net added to expected cash</td>
+                                        <td class="border border-black px-1 py-0.5 text-right">{{ number_format($bottleSecurityNet, 2) }}</td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    @endif
 
                     {{-- Other Expenses & Cash Detail Row --}}
                     {{-- Group 1: Expenses & Collections Detail --}}
@@ -1043,8 +1101,8 @@
                                         <tr>
                                             <td class="text-center px-1 py-0.5">12</td>
                                             <td class="px-1 py-0.5 font-semibold text-blue-700">
-                                                Expected Cash (Sales + Cash Recoveries) <span
-                                                    class="text-xs font-normal text-black">(Row 4 + Row 9)</span>
+                                                Expected Cash (Sales + Cash Recoveries{{ $hasBottleSecurity ? ' + Bottle Security' : '' }}) <span
+                                                    class="text-xs font-normal text-black">(Row 4 + Row 9{{ $hasBottleSecurity ? ' + '.number_format($bottleSecurityNet, 2).' bottle security' : '' }})</span>
                                             </td>
                                             <td class="text-right px-1 py-0.5 font-bold text-blue-700">
                                                 {{ number_format($expectedCashGross, 2) }}
@@ -1400,7 +1458,7 @@
         @if ($settlement->status === 'posted')
             @can('sales-settlement-revert')
                 <x-password-confirm-modal id="revertSettlementModal" title="Confirm Settlement Reversal"
-                    message="WARNING: This will reverse ALL stock movements, inventory ledger entries, customer balances, and GL entries for settlement {{ $settlement->settlement_number }} and reset it to DRAFT."
+                    message="WARNING: This will reverse ALL stock movements, inventory ledger entries, customer balances, and GL entries for settlement {{ $settlement->settlement_number }} and reset it to DRAFT.{{ $hasBottleSecurity ? ' Its empty bottle security (net Rs '.number_format($bottleSecurityNet, 2).') comes back out of 2160 Empty Bottle Security Payable with the journal; the bottle lines stay on the draft for the next post. If the BS ledger line for this month is already posted, post the settlement again (or lower the BS line of next month).' : '' }}"
                     errorKey="password" warningClass="text-red-600" confirmButtonText="Confirm Reverse"
                     confirmButtonClass="bg-red-600 hover:bg-red-700" />
 

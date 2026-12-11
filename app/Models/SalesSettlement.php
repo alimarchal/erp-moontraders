@@ -137,6 +137,23 @@ class SalesSettlement extends Model
         return $this->hasMany(SalesSettlementAdvanceTaxIncome::class);
     }
 
+    /**
+     * Empty bottle security collected (or refunded) in this settlement. The cash belongs to the
+     * supplier: it posts to Empty Bottle Security Payable (2160), never to Sales or income.
+     */
+    public function bottleSecurities(): HasMany
+    {
+        return $this->hasMany(SalesSettlementBottleSecurity::class);
+    }
+
+    /**
+     * Net bottle security this settlement adds to the salesman's expected cash: received minus refunded.
+     */
+    public function netBottleSecurity(): float
+    {
+        return round((float) $this->bottleSecurities->sum(fn (SalesSettlementBottleSecurity $entry) => $entry->signedAmount()), 2);
+    }
+
     public function amrPowders(): HasMany
     {
         return $this->hasMany(SalesSettlementAmrPowder::class);

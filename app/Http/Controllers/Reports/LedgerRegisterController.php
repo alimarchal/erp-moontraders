@@ -10,8 +10,10 @@ use App\Http\Requests\UpdateLedgerRegisterRequest;
 use App\Models\BankAccount;
 use App\Models\LedgerRegister;
 use App\Models\Supplier;
+use App\Services\InvestmentSummaryService;
 use App\Services\LedgerRegisterService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -23,7 +25,10 @@ use Illuminate\Support\Facades\Log;
 
 class LedgerRegisterController extends Controller implements HasMiddleware
 {
-    public function __construct(private LedgerRegisterService $ledgerService) {}
+    public function __construct(
+        private LedgerRegisterService $ledgerService,
+        private InvestmentSummaryService $investmentSummary,
+    ) {}
 
     public static function middleware(): array
     {
@@ -88,7 +93,7 @@ class LedgerRegisterController extends Controller implements HasMiddleware
 
         $sortDirection = $request->input('sort', 'asc');
         $sortDirection = in_array($sortDirection, ['asc', 'desc']) ? $sortDirection : 'asc';
-        $ledgerBalanceExpression = 'opening_balance + online_amount - invoice_amount - expenses_amount + za_point_five_percent_amount + claim_adjust_amount';
+        $ledgerBalanceExpression = LedgerRegister::BALANCE_EXPRESSION;
         $obBalanceExpression = 'CASE WHEN opening_balance != 0 THEN opening_balance ELSE (online_amount - invoice_amount) END';
 
         $query->orderBy('transaction_date', $sortDirection)->orderBy('id', $sortDirection);
@@ -116,6 +121,7 @@ class LedgerRegisterController extends Controller implements HasMiddleware
             COALESCE(SUM(expenses_amount), 0) as total_expenses,
             COALESCE(SUM(za_point_five_percent_amount), 0) as total_za,
             COALESCE(SUM(claim_adjust_amount), 0) as total_claim_adjust,
+            COALESCE(SUM(bottle_security_amount), 0) as total_bottle_security,
             COUNT(*) as total_entries
         ')->first();
 
@@ -156,7 +162,7 @@ class LedgerRegisterController extends Controller implements HasMiddleware
                 ->orderBy('transaction_date', $sortDirection)
                 ->orderBy('id', $sortDirection)
                 ->limit($entriesBeforePage)
-                ->select(['opening_balance', 'online_amount', 'invoice_amount', 'expenses_amount', 'za_point_five_percent_amount', 'claim_adjust_amount']);
+                ->select(['opening_balance', 'online_amount', 'invoice_amount', 'expenses_amount', 'za_point_five_percent_amount', 'claim_adjust_amount', 'bottle_security_amount']);
 
             $beforePageBalance = DB::table(
                 DB::raw('('.$limitedQuery->toSql().') as limited_entries')
@@ -174,7 +180,8 @@ class LedgerRegisterController extends Controller implements HasMiddleware
                 - (float) $entry->invoice_amount
                 - (float) $entry->expenses_amount
                 + (float) $entry->za_point_five_percent_amount
-                + (float) $entry->claim_adjust_amount;
+                + (float) $entry->claim_adjust_amount
+                - (float) $entry->bottle_security_amount;
             $entry->running_balance = round($runningBalance, 2);
 
             return $entry;
@@ -187,7 +194,8 @@ class LedgerRegisterController extends Controller implements HasMiddleware
             - (float) ($totals->total_invoice ?? 0)
             - (float) ($totals->total_expenses ?? 0)
             + (float) ($totals->total_za ?? 0)
-            + (float) ($totals->total_claim_adjust ?? 0);
+            + (float) ($totals->total_claim_adjust ?? 0)
+            - (float) ($totals->total_bottle_security ?? 0);
 
         $suppliers = Supplier::query()
             ->where('disabled', false)
@@ -199,6 +207,9 @@ class LedgerRegisterController extends Controller implements HasMiddleware
             ->orderBy('supplier_name')
             ->get();
         $selectedSupplier = $supplierId ? Supplier::find($supplierId) : null;
+        // The Bottle security column is only shown where it can hold anything, so other suppliers' ledgers keep their layout.
+        $showBottleSecurity = (bool) $selectedSupplier?->has_bottle_security
+            || (float) ($totals->total_bottle_security ?? 0) !== 0.0;
         $supplierLedgerDateEditable = filter_var(env('SUPPLIER_LEDGER_DATE_EDITABLE', true), FILTER_VALIDATE_BOOLEAN);
 
         if ($isPdf) {
@@ -208,7 +219,7 @@ class LedgerRegisterController extends Controller implements HasMiddleware
 
             $orientation = $request->query('orientation') === 'landscape' ? 'landscape' : 'portrait';
 
-            return Pdf::loadView('reports.supplier-ledger-register.pdf', compact('entries', 'totals', 'openingBalance', 'currentBalance', 'selectedSupplier', 'dateFrom', 'dateTo', 'orientation'))
+            return Pdf::loadView('reports.supplier-ledger-register.pdf', compact('entries', 'totals', 'openingBalance', 'currentBalance', 'selectedSupplier', 'dateFrom', 'dateTo', 'orientation', 'showBottleSecurity'))
                 ->setPaper('a4', $orientation)
                 ->download('supplier-ledger-'.str($selectedSupplier->short_name ?? $selectedSupplier->supplier_name)->slug().'-'.$dateFrom.'-to-'.$dateTo.'.pdf');
         }
@@ -225,6 +236,10 @@ class LedgerRegisterController extends Controller implements HasMiddleware
             'dateFrom' => $dateFrom,
             'dateTo' => $dateTo,
             'supplierLedgerDateEditable' => $supplierLedgerDateEditable,
+            'showBottleSecurity' => $showBottleSecurity,
+            'bottleSecuritySummary' => $showBottleSecurity && $selectedSupplier
+                ? $this->bottleSecuritySummary($selectedSupplier, $dateFrom, $dateTo)
+                : null,
             'payingBankAccounts' => BankAccount::query()->active()->whereNotNull('chart_of_account_id')->orderBy('account_name')->get(),
         ]);
     }
@@ -352,6 +367,7 @@ class LedgerRegisterController extends Controller implements HasMiddleware
                     'expenses_amount' => 0,
                     'za_point_five_percent_amount' => 0,
                     'claim_adjust_amount' => 0,
+                    'bottle_security_amount' => 0,
                     'remarks' => 'Opening Balance',
                 ]);
 
@@ -409,5 +425,37 @@ class LedgerRegisterController extends Controller implements HasMiddleware
         if ($userSupplierId !== null && $supplierId !== $userSupplierId) {
             abort(403, 'You do not have permission to access this supplier.');
         }
+    }
+
+    /**
+     * Empty bottle security of a supplier that takes it: what posted settlements collected in the period, and what is
+     * still waiting to be handed over to the company with a month-end BS entry (as of the period's last day).
+     *
+     * @return array{received_bottles: int, refunded_bottles: int, collected: float, pending: float, pending_date: string, suggested_date: string, suggested_document: string}
+     */
+    private function bottleSecuritySummary(Supplier $supplier, string $dateFrom, string $dateTo): array
+    {
+        $lines = DB::table('sales_settlement_bottle_securities as b')
+            ->join('sales_settlements as ss', 'b.sales_settlement_id', '=', 'ss.id')
+            ->where('ss.supplier_id', $supplier->id)
+            ->where('ss.status', 'posted')
+            ->whereNull('ss.deleted_at')
+            ->whereBetween('ss.settlement_date', [$dateFrom, $dateTo])
+            ->selectRaw("COALESCE(SUM(CASE WHEN b.entry_type = 'refunded' THEN 0 ELSE b.bottles END), 0) as received_bottles")
+            ->selectRaw("COALESCE(SUM(CASE WHEN b.entry_type = 'refunded' THEN b.bottles ELSE 0 END), 0) as refunded_bottles")
+            ->selectRaw("COALESCE(SUM(CASE WHEN b.entry_type = 'refunded' THEN -b.amount ELSE b.amount END), 0) as collected")
+            ->first();
+
+        $pendingDate = min($dateTo, now()->toDateString());
+
+        return [
+            'received_bottles' => (int) $lines->received_bottles,
+            'refunded_bottles' => (int) $lines->refunded_bottles,
+            'collected' => round((float) $lines->collected, 2),
+            'pending' => $this->investmentSummary->getBottleSecurityPayable($supplier->id, $pendingDate),
+            'pending_date' => $pendingDate,
+            'suggested_date' => $pendingDate,
+            'suggested_document' => 'BS-'.($supplier->short_name ?: $supplier->id).'-'.Carbon::parse($pendingDate)->format('Y-m'),
+        ];
     }
 }

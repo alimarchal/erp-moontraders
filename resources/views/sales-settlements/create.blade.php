@@ -40,7 +40,7 @@
                                     class="select2-supplier border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm mt-1 block w-full">
                                     <option value="">Select Supplier</option>
                                     @foreach ($suppliers as $supplier)
-                                        <option value="{{ $supplier->id }}" data-advance-tax-income="{{ $supplier->is_advance_tax_income ? 1 : 0 }}">
+                                        <option value="{{ $supplier->id }}" data-advance-tax-income="{{ $supplier->is_advance_tax_income ? 1 : 0 }}" data-bottle-security="{{ $supplier->has_bottle_security ? 1 : 0 }}" data-bottle-rate="{{ (float) $supplier->bottle_security_rate }}">
                                             {{ $supplier->supplier_name }}
                                         </option>
                                     @endforeach
@@ -128,6 +128,11 @@
                         <p class="text-sm text-blue-600 mt-2 p-2" style="display: none;" id="settlementHelpText">
                             💡 Tip: When you enter Sold quantity, the remaining will auto-calculate. You can then adjust
                             Returned and Shortage as needed.
+                        </p>
+                        <p class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded mt-2 p-2" style="display: none;" id="domesticRateHelpText" data-testid="domestic-rate-help">
+                            Two rates: <b>Sold</b> is every bottle sold; type the Domestic bottles in the yellow <b>Domestic</b> box under it.
+                            The rest are Commercial at the batch rate. Domestic more than Sold raises Sold, up to the bottles issued.
+                            <button type="button" class="underline font-semibold" onclick="window.dispatchEvent(new CustomEvent('ss-help-section', { detail: { section: 'rates' } }))">How it works (Urdu)</button>
                         </p>
                     </div>
 
@@ -362,6 +367,9 @@
                                     </div>
                                 </div>
                             </div>
+
+                            {{-- Empty Bottle Security (only for a supplier that takes it, e.g. Nestle 19L) --}}
+                            @include('sales-settlements.partials.bottle-security')
 
                             {{-- ROW 2: Cash Detail | Expense Detail | Sales Summary --}}
                             <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
@@ -685,6 +693,12 @@
                                                     <td class="py-1 px-1 text-right font-bold text-xs text-blue-800"
                                                         id="summary_total_sale_display">0.00</td>
                                                 </tr>
+                                                <tr class="border-t border-gray-200" id="summary_bottle_security_row" style="display: none;">
+                                                    <td class="py-1 px-1 text-xs text-black">Add: Empty Bottle Security
+                                                        <div class="text-[10px] text-gray-600 italic">Owed to the supplier (2160), not sales</div></td>
+                                                    <td class="py-1 px-1 text-right font-semibold text-xs text-sky-700"
+                                                        id="summary_bottle_security_display">0.00</td>
+                                                </tr>
                                                 <tr class="border-t border-gray-200 bg-gray-50">
                                                     <td class="py-1 px-1 text-xs text-black">Balance</td>
                                                     <td class="py-1 px-1 text-right font-semibold text-xs text-black"
@@ -790,7 +804,7 @@
                                         <input type="hidden" id="summary_short_excess" value="0.00" />
 
                                         <x-advance-tax-modal
-                                            :customers="\App\Models\Customer::orderBy('customer_name')->get(['id', 'customer_name', 'customer_code'])" entriesInputId="advance_taxes" />
+                                            :customers="$allCustomers" entriesInputId="advance_taxes" />
                                         <x-amr-expense-modal :products="$powderProducts" title="AMR Powder"
                                             accountCode="5252" triggerEvent="open-amr-powder-modal"
                                             entriesInputId="amr_powders" updatedEvent="amr-powder-updated"
@@ -810,7 +824,7 @@
                                         <x-recoveries-modal :customers="$customers" :bankAccounts="$bankAccounts"
                                             entriesInputId="recoveries_entries" />
                                         <x-percentage-expense-modal
-                                            :customers="\App\Models\Customer::orderBy('customer_name')->get(['id', 'customer_name', 'customer_code'])" entriesInputId="percentage_expenses"
+                                            :customers="$allCustomers" entriesInputId="percentage_expenses"
                                             triggerEvent="open-percentage-expense-modal"
                                             updatedEvent="percentage-expense-updated" />
                                     </div>
@@ -1023,6 +1037,7 @@
                     $giSelect.val(null).trigger('change');
                     $('#settlementTableContainer').hide();
                     $('#settlementItemsBody').empty();
+                    removeSettlementHiddenFields();
                     $('#noItemsMessage').show().text('Select a Goods Issue to load product details');
                     $('#expenseAndSalesSummarySection').hide();
                     window.dispatchEvent(new CustomEvent('supplier-advance-tax-mode-updated'));
@@ -1100,6 +1115,13 @@
                                                                                                                                                                                                 });
 
 
+            // Product and batch hidden fields live outside the table. Remove the ones of a previously loaded
+            // goods issue, or the calculations would keep reading its stale issued quantities and prices.
+            function removeSettlementHiddenFields() {
+                document.querySelectorAll('#settlementForm .hidden-fields-container, #settlementForm .batch-hidden-fields')
+                    .forEach(el => el.remove());
+            }
+
             // Track which field was last changed for smart auto-adjustment
             let lastChangedField = {};
 
@@ -1127,6 +1149,18 @@
 
                 // B/F (In) is shown for information only: a line can settle at most what was issued on it.
                 const totalAvailable = issued;
+
+                // Domestic is a part of Sold. Typing more Domestic bottles than Sold raises Sold to match,
+                // up to the bottles still free on the line (Issued - Returned - Shortage), instead of
+                // snapping Domestic back to Sold (which left Domestic stuck at 0 once Sold was 0).
+                if (changedField === 'domestic') {
+                    const domesticInput = document.querySelector(`input[name="items[${itemIndex}][batches][${batchIndex}][quantity_sold_domestic]"]`);
+                    const domestic = Math.round(parseFloat(domesticInput?.value) || 0);
+                    if (domestic > sold) {
+                        sold = Math.min(domestic, Math.max(0, totalAvailable - returned - shortage));
+                        soldInput.value = sold;
+                    }
+                }
 
                 // Auto-adjust: Sold + Returned + Shortage cannot exceed Total Available
                 const totalUsed = sold + returned + shortage;
@@ -1187,6 +1221,8 @@
                     }
                 }
 
+                clampDomesticQuantity(itemIndex, batchIndex, sold);
+
                 // Update product totals
                 updateProductTotals(itemIndex);
             }
@@ -1211,6 +1247,45 @@
                     warningEl.innerHTML = `<i class="fas fa-info-circle mr-1"></i>Auto-adjusted (Max: ${maxAvailable})`;
                     warningEl.style.display = 'block';
                 }
+            }
+
+            // Commercial / Domestic split (one product sold at two rates, e.g. Nestle 19L).
+            // Domestic is a part of Sold: it can never be more than the bottles sold on the line.
+            function clampDomesticQuantity(itemIndex, batchIndex, sold) {
+                const domesticInput = document.querySelector(`input[name="items[${itemIndex}][batches][${batchIndex}][quantity_sold_domestic]"]`);
+                if (!domesticInput) return;
+
+                let domestic = Math.round(parseFloat(domesticInput.value) || 0);
+                if (domestic < 0 || domestic > sold) {
+                    domestic = Math.min(Math.max(domestic, 0), sold);
+                    domesticInput.value = domestic;
+                }
+
+                const commercialInfo = document.getElementById(`commercial-qty-${itemIndex}-${batchIndex}`);
+                if (commercialInfo) commercialInfo.textContent = `Commercial ${sold - domestic}`;
+            }
+
+            // The Domestic box shown under Sold when the product has a Domestic rate.
+            function domesticSoldBox(itemIndex, batchIndex, rate, value = 0) {
+                if (rate === null || rate === undefined || rate === '') return '';
+                const domesticRate = parseFloat(rate);
+
+                return `
+                    <div class="mt-1 rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-xs text-amber-800"
+                        title="How many of the sold bottles went at the Domestic rate. The rest are Commercial at the batch rate.">
+                        <div class="font-semibold whitespace-nowrap">Domestic @ ${domesticRate.toFixed(2)}</div>
+                        <input type="number"
+                            name="items[${itemIndex}][batches][${batchIndex}][quantity_sold_domestic]"
+                            class="domestic-input w-full text-right border-amber-300 rounded text-xs px-1 py-0.5"
+                            data-item-index="${itemIndex}"
+                            data-batch-index="${batchIndex}"
+                            data-domestic-rate="${domesticRate}"
+                            min="0"
+                            step="1"
+                            value="${Math.round(parseFloat(value) || 0)}"
+                            oninput="calculateBatchBalance(${itemIndex}, ${batchIndex}, 'domestic')">
+                        <div id="commercial-qty-${itemIndex}-${batchIndex}" class="text-gray-600 whitespace-nowrap"></div>
+                    </div>`;
             }
 
             // Hide quantity warning
@@ -1331,6 +1406,25 @@
                     }
                 });
 
+                // Domestic bottles are part of Sold but valued at the Domestic rate instead of the batch rate.
+                const grandSoldValueAtBatchRate = grandSoldValue;
+                let grandSoldDomestic = 0;
+                let grandSoldDomesticValue = 0;
+                document.querySelectorAll('.domestic-input').forEach(input => {
+                    const domestic = Math.round(parseFloat(input.value) || 0);
+                    if (domestic <= 0) return;
+
+                    const itemIdx = input.dataset.itemIndex;
+                    const batchIdx = input.dataset.batchIndex;
+                    const priceInput = document.querySelector(`input[name="items[${itemIdx}][batches][${batchIdx}][selling_price]"]`);
+                    const batchPrice = priceInput ? parseFloat(priceInput.value) || 0 : 0;
+                    const domesticRate = parseFloat(input.dataset.domesticRate) || 0;
+
+                    grandSoldDomestic += domestic;
+                    grandSoldDomesticValue += domestic * domesticRate;
+                    grandSoldValue += domestic * (domesticRate - batchPrice);
+                });
+
                 // Get total issued and B/F (In) from hidden inputs
                 let grandBfIn = 0;
                 let grandBfInValue = 0;
@@ -1359,7 +1453,7 @@
                 // B/F (Out) = Issued - Sold - Returned - Shortage; B/F (In) is for information only
                 const grandTotalAvailable = grandIssued;
                 const grandBfOut = grandTotalAvailable - grandSold - grandReturned - grandShortage;
-                const grandBfOutValue = grandIssuedValue - grandSoldValue - grandReturnValue - grandShortageValue;
+                const grandBfOutValue = grandIssuedValue - grandSoldValueAtBatchRate - grandReturnValue - grandShortageValue;
 
                 // Update quantity displays with null checks
                 const soldEl = document.getElementById('grandTotalSold');
@@ -1369,7 +1463,11 @@
                 const bfInEl = document.getElementById('grandTotalBFIn');
                 const issuedEl = document.getElementById('grandTotalIssued');
 
-                if (soldEl) soldEl.textContent = grandSold;
+                if (soldEl) {
+                    soldEl.innerHTML = grandSoldDomestic > 0
+                        ? `${grandSold}<div class="text-xs font-normal text-amber-800 whitespace-nowrap">Com ${grandSold - grandSoldDomestic} · Dom ${grandSoldDomestic}</div>`
+                        : `${grandSold}`;
+                }
                 if (returnedEl) returnedEl.textContent = grandReturned;
                 if (shortageEl) shortageEl.textContent = grandShortage;
                 if (issuedEl) issuedEl.textContent = grandIssued;
@@ -1398,7 +1496,11 @@
                 const issuedValueEl = document.getElementById('grandTotalIssuedValue');
                 const bfInValueEl = document.getElementById('grandTotalBFInValue');
 
-                if (soldValueEl) soldValueEl.textContent = formatPKR(grandSoldValue);
+                if (soldValueEl) {
+                    soldValueEl.innerHTML = grandSoldDomestic > 0
+                        ? `${formatPKR(grandSoldValue)}<div class="text-xs font-normal text-amber-800 whitespace-nowrap">Com ${formatPKR(grandSoldValue - grandSoldDomesticValue)} · Dom ${formatPKR(grandSoldDomesticValue)}</div>`
+                        : formatPKR(grandSoldValue);
+                }
                 if (returnValueEl) returnValueEl.textContent = formatPKR(grandReturnValue);
                 if (shortageValueEl) shortageValueEl.textContent = formatPKR(grandShortageValue);
                 if (balanceValueEl) balanceValueEl.textContent = formatPKR(grandBfOutValue);
@@ -1497,7 +1599,9 @@
                 // They do NOT reduce cash sales — only credit sales and direct bank transfers do.
                 const theoreticalCashSales = Math.round((netSale - creditSalesAmount - bankSalesAmount) * 100) / 100;
 
-                const expectedCashGross = theoreticalCashSales + recoveryCash + advanceTaxIncome;
+                // Empty bottle security (received less refunded) is cash the salesman holds for the supplier.
+                const bottleSecurityNet = typeof bottleSecurityNetFromForm === 'function' ? bottleSecurityNetFromForm() : 0;
+                const expectedCashGross = theoreticalCashSales + recoveryCash + advanceTaxIncome + bottleSecurityNet;
                 const totalDeductions = expenses;
                 // Payments a little above Net Sale (within Rs 5) are a rounding difference booked to Round Off, not cash.
                 const roundingExcess = Math.round((Math.abs(Math.min(theoreticalCashSales, 0)) - advanceTaxIncome) * 100) / 100;
@@ -1611,6 +1715,11 @@
                 if (returnValueDisplay) returnValueDisplay.textContent = formatPKR(returnValue);
                 if (shortageValueDisplay) shortageValueDisplay.textContent = formatPKR(shortageValue);
                 if (balanceDisplay) balanceDisplay.textContent = formatPKR(expectedCashGross);
+                const bottleSecurityRow = document.getElementById('summary_bottle_security_row');
+                if (bottleSecurityRow) {
+                    bottleSecurityRow.style.display = (typeof selectedSupplierBottleSecurity === 'function' && selectedSupplierBottleSecurity().enabled) ? '' : 'none';
+                    document.getElementById('summary_bottle_security_display').textContent = formatPKR(bottleSecurityNet);
+                }
                 if (expensesDisplay) expensesDisplay.textContent = formatPKR(totalDeductions);
                 if (netBalanceDisplay) netBalanceDisplay.textContent = formatPKR(expectedCashNet);
                 if (cashReceivedDisplay) cashReceivedDisplay.textContent = formatPKR(actualPhysicalCash); // notes only: the bank slips have their own row below
@@ -1688,8 +1797,11 @@
             // Helper function to clear settlement form
             function clearSettlementForm() {
                 document.getElementById('settlementItemsBody').innerHTML = '';
+                removeSettlementHiddenFields();
                 document.getElementById('settlementTableContainer').style.display = 'none';
                 document.getElementById('settlementHelpText').style.display = 'none';
+                const domesticRateHelp = document.getElementById('domesticRateHelpText');
+                if (domesticRateHelp) domesticRateHelp.style.display = 'none';
                 document.getElementById('noItemsMessage').style.display = 'block';
                 document.getElementById('noItemsMessage').innerHTML = 'Select a Goods Issue to load product details';
                 document.getElementById('expenseAndSalesSummarySection').style.display = 'none';
@@ -1776,6 +1888,7 @@
 
                         const settlementItemsBody = document.getElementById('settlementItemsBody');
                         settlementItemsBody.innerHTML = '';
+                        removeSettlementHiddenFields();
 
                         let grandTotal = 0;
 
@@ -1861,6 +1974,7 @@
                                                                                                                                                                                                                                 step="1"
                                                                                                                                                                                                                                 value="${Math.round(parseFloat(batch.quantity))}"
                                                                                                                                                                                                                                 oninput="calculateBatchBalance(${index}, ${batchIdx}, 'sold')">
+${domesticSoldBox(index, batchIdx, item.domestic_selling_price)}
                                                                                                                                                                                                                         </td>
                                                                                                                                                                                                                         <td class="py-1 px-1 text-right">
                                                                                                                                                                                                                             <input type="number"
@@ -1919,6 +2033,8 @@
                         document.getElementById('noItemsMessage').style.display = 'none';
                         document.getElementById('settlementTableContainer').style.display = 'block';
                         document.getElementById('settlementHelpText').style.display = 'block';
+                        const domesticRateHelp = document.getElementById('domesticRateHelpText');
+                        if (domesticRateHelp) domesticRateHelp.style.display = items.some(item => item.domestic_selling_price != null) ? 'block' : 'none';
                         document.getElementById('expenseAndSalesSummarySection').style.display = 'block';
                         const salesSummarySection = document.getElementById('salesSummarySection');
                         if (salesSummarySection) salesSummarySection.style.display = 'block';

@@ -27,6 +27,7 @@ class DatabaseSeeder extends Seeder
             AccountingPeriodSeeder::class,
             ChartOfAccountSeeder::class,
             RecallAccountsSeeder::class,        // Add recall & income accounts after main COA
+            EmptyBottleSecurityAccountSeeder::class, // 2160 for Nestle 19L bottle security
             TaxCodeSeeder::class,               // Add tax codes after chart of accounts
             TaxRateSeeder::class,               // Add tax rates after tax codes
             CostCenterSeeder::class,            // Add cost centers before journal entries

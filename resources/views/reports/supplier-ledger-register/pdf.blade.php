@@ -60,12 +60,15 @@
                 <th style="width: 8%">Expenses</th>
                 <th style="width: 7%">ZA 0.5%</th>
                 <th style="width: 9%">Claim adjust</th>
+                @if ($showBottleSecurity ?? false)
+                    <th style="width: 8%">Bottle sec.</th>
+                @endif
                 <th style="width: 11%">Balance</th>
             </tr>
         </thead>
         <tbody>
             <tr class="opening">
-                <td colspan="10">Balance brought forward (before {{ \Carbon\Carbon::parse($dateFrom)->format('d-M-Y') }})</td>
+                <td colspan="{{ ($showBottleSecurity ?? false) ? 11 : 10 }}">Balance brought forward (before {{ \Carbon\Carbon::parse($dateFrom)->format('d-M-Y') }})</td>
                 <td class="num {{ $openingBalance < 0 ? 'neg' : '' }}">{{ number_format((float) $openingBalance, 2) }}</td>
             </tr>
             @forelse ($entries as $entry)
@@ -80,10 +83,13 @@
                     <td class="num">{{ $money($entry->expenses_amount) }}</td>
                     <td class="num">{{ $money($entry->za_point_five_percent_amount) }}</td>
                     <td class="num">{{ $money($entry->claim_adjust_amount) }}</td>
+                    @if ($showBottleSecurity ?? false)
+                        <td class="num">{{ $money($entry->bottle_security_amount) }}</td>
+                    @endif
                     <td class="num {{ $entry->running_balance < 0 ? 'neg' : '' }}">{{ number_format((float) $entry->running_balance, 2) }}</td>
                 </tr>
             @empty
-                <tr><td colspan="11" class="c">No entries in this period.</td></tr>
+                <tr><td colspan="{{ ($showBottleSecurity ?? false) ? 12 : 11 }}" class="c">No entries in this period.</td></tr>
             @endforelse
         </tbody>
         <tfoot>
@@ -95,6 +101,9 @@
                 <td class="num">{{ $money($totals->total_expenses ?? 0) }}</td>
                 <td class="num">{{ $money($totals->total_za ?? 0) }}</td>
                 <td class="num">{{ $money($totals->total_claim_adjust ?? 0) }}</td>
+                @if ($showBottleSecurity ?? false)
+                    <td class="num">{{ $money($totals->total_bottle_security ?? 0) }}</td>
+                @endif
                 <td class="num {{ $currentBalance < 0 ? 'neg' : '' }}">{{ number_format((float) $currentBalance, 2) }}</td>
             </tr>
         </tfoot>

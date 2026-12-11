@@ -27,6 +27,8 @@
         ['Also provides transport', $supplier->is_transporter],
         ['Internal supplier', $supplier->is_internal_supplier],
         ['Advance tax income', $supplier->is_advance_tax_income],
+        ['Empty bottle security'.($supplier->has_bottle_security ? ' (Rs '.number_format((float) $supplier->bottle_security_rate, 2).' per bottle)' : ''), $supplier->has_bottle_security],
+        ['Commercial and Domestic selling rates', $supplier->has_domestic_rate],
     ];
 @endphp
 <x-app-layout>

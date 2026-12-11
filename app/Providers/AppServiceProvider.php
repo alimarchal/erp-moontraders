@@ -44,6 +44,9 @@ class AppServiceProvider extends ServiceProvider
         // Only super admins pass (through Gate::before above): page layouts are chosen once for everyone.
         Gate::define('manage-appearance', fn ($user): bool => false);
 
+        // Only super admins (through Gate::before) decide who gets the Day-end run permissions and companies.
+        Gate::define('manage-day-end-access', fn ($user): bool => false);
+
         Gate::define('view-any-report', function ($user) {
             return $user->getAllPermissions()->contains(fn ($p) => str_starts_with($p->name, 'report-'));
         });

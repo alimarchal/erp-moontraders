@@ -78,6 +78,10 @@
         foreach ([['stock', 'Stock in hand', '#2563eb'], ['credit', 'Market credit', '#f97316'], ['claims', 'Claims', '#0891b2'], ['expiry', 'Expiry (AMR)', '#7c3aed'], ['ledger', 'Supplier ledger', '#e11d48']] as [$key, $name, $color]) {
             $invParts[] = ['name' => $name, 'value' => (float) ($inv['parts'][$key] ?? 0), 'color' => $color];
         }
+        // Empty bottle security still owed to the supplier (minus); only suppliers that take one have it.
+        if ((float) ($inv['parts']['bottle_security'] ?? 0) != 0) {
+            $invParts[] = ['name' => 'Bottle security payable', 'value' => (float) $inv['parts']['bottle_security'], 'color' => '#0ea5e9'];
+        }
     }
 
     // Top performers strip.

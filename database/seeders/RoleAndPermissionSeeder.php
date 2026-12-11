@@ -21,6 +21,8 @@ class RoleAndPermissionSeeder extends Seeder
             'user' => ['list', 'create', 'edit', 'delete', 'bulk-update'],
             'role' => ['list', 'create', 'edit', 'delete', 'sync'],
             'permission' => ['list', 'create', 'edit', 'delete'],
+            // Settings → Day-end run: given to no role, only by hand
+            'day-end' => ['view', 'run', 'run-all', 'manage', 'add-step', 'delete-step', 'all-companies'],
 
             // Accounting
             'accounting' => ['view', 'manage', 'post', 'reverse'],
@@ -75,7 +77,7 @@ class RoleAndPermissionSeeder extends Seeder
             'report-financial' => ['general-ledger', 'trial-balance', 'account-balances', 'balance-sheet', 'income-statement'],
 
             // Reports - Sales (granular per report)
-            'report-sales' => ['daily-sales', 'credit-sales', 'fmr-amr-comparison', 'settlement', 'goods-issue', 'roi', 'scheme-discount', 'shop-list', 'sku-rates', 'vehicle', 'trade-offer-dashboard', 'trade-offer-dashboard-all-companies'],
+            'report-sales' => ['daily-sales', 'credit-sales', 'fmr-amr-comparison', 'settlement', 'goods-issue', 'roi', 'scheme-discount', 'shop-list', 'sku-rates', 'vehicle', 'trade-offer-dashboard', 'trade-offer-dashboard-all-companies', 'commercial-domestic'],
 
             // Reports - Inventory (granular per report)
             'report-inventory' => ['daily-stock-register', 'salesman-stock-register', 'inventory-ledger', 'van-stock-batch', 'van-stock-ledger'],
@@ -111,6 +113,10 @@ class RoleAndPermissionSeeder extends Seeder
         // Admin: Most things
         $adminRole = Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
         $adminRole->syncPermissions(array_filter($allPermissionNames, function ($name) {
+            if (str_starts_with($name, 'day-end-')) {
+                return false;
+            }
+
             return ! str_contains($name, 'delete')
                 || str_contains($name, 'journal-entry')
                 || str_starts_with($name, 'category-revenue-')

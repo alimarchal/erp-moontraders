@@ -192,6 +192,65 @@
             </div>
         </section>
 
+        {{-- Sales settlement: empty bottle security (Nestle 19L water) --}}
+        <section class="sp-card" aria-labelledby="sp-bottle" data-testid="supplier-bottle-security" x-data="{ on: {{ $checked('has_bottle_security') ? 'true' : 'false' }} }">
+            <header class="sp-card-head">
+                <div>
+                    <h2 class="sp-card-title" id="sp-bottle">Sales settlement: empty bottle security</h2>
+                    <p class="sp-card-sub">For companies whose customers pay a refundable security for each empty bottle (Nestle 19L water).</p>
+                </div>
+            </header>
+            <div class="sp-card-body sp-stack" style="gap:12px">
+                <ul class="sp-list">
+                    <li>
+                        <label class="sp-row" for="has_bottle_security">
+                            <span class="sp-row-text"><span class="sp-row-title">Takes empty bottle security</span>
+                                <span class="sp-row-sub">Adds an “Empty Bottle Security” card to this company's sales settlements.</span></span>
+                            <input type="hidden" name="has_bottle_security" value="0">
+                            <input id="has_bottle_security" class="sp-switch" type="checkbox" role="switch" name="has_bottle_security" value="1" x-model="on" @checked($checked('has_bottle_security'))>
+                        </label>
+                    </li>
+                </ul>
+                <div class="sp-field" x-show="on" x-cloak>
+                    <label for="bottle_security_rate"><span>Security per bottle (Rs)</span></label>
+                    <input id="bottle_security_rate" type="number" name="bottle_security_rate" min="0" step="0.01" inputmode="decimal"
+                        value="{{ $value('bottle_security_rate') !== null ? number_format((float) $value('bottle_security_rate'), 2, '.', '') : '' }}" placeholder="1200.00">
+                    <p class="sp-hint">Filled in on each settlement line and can be typed over there. Changing it never changes settlements already saved.</p>
+                    @error('bottle_security_rate') <p class="sp-error">{{ $message }}</p> @enderror
+                </div>
+                <details class="sp-details">
+                    <summary>Where the bottle money goes</summary>
+                    <p>The security is not income: posting a settlement books it <b>Dr 1123 Salesman Clearing / Cr 2160 Empty Bottle Security Payable</b>, so the cash balances with no Excess. At month end one <b>BS</b> entry in the Supplier Ledger Register moves the month's total to the supplier: <b>Dr 2160 / Cr 2111 Creditors</b>. The Investment Summary takes the unpaid security off the main investment, so the day's increase stays equal to profit.</p>
+                </details>
+            </div>
+        </section>
+
+        {{-- Sales settlement: second (Domestic) selling rate on one product --}}
+        <section class="sp-card" aria-labelledby="sp-domestic" data-testid="supplier-domestic-rate">
+            <header class="sp-card-head">
+                <div>
+                    <h2 class="sp-card-title" id="sp-domestic">Sales settlement: Commercial and Domestic rates</h2>
+                    <p class="sp-card-sub">For companies that sell the same product at two rates, decided only after the sale (Nestle 19L water).</p>
+                </div>
+            </header>
+            <div class="sp-card-body sp-stack" style="gap:12px">
+                <ul class="sp-list">
+                    <li>
+                        <label class="sp-row" for="has_domestic_rate">
+                            <span class="sp-row-text"><span class="sp-row-title">Sells at a Commercial and a Domestic rate</span>
+                                <span class="sp-row-sub">Shows a “Domestic selling price” field on this supplier’s products, and a “Domestic” box under Sold on each settlement line whose product has that rate. Other suppliers never see either.</span></span>
+                            <input type="hidden" name="has_domestic_rate" value="0">
+                            <input id="has_domestic_rate" class="sp-switch" type="checkbox" role="switch" name="has_domestic_rate" value="1" @checked($checked('has_domestic_rate'))>
+                        </label>
+                    </li>
+                </ul>
+                <details class="sp-details">
+                    <summary>Where the two rates come from</summary>
+                    <p><b>Commercial</b> = the batch selling price set on the GRN (or the product's Selling price). <b>Domestic</b> = the product's <b>Domestic selling price</b> (Products → Edit → Pricing). Stock, GRN and Goods Issue stay on one product; the settlement only splits the bottles sold. Sales value = Commercial bottles × Commercial rate + Domestic bottles × Domestic rate. Each settlement keeps the rate it used, so changing a rate later never changes a saved settlement.</p>
+                </details>
+            </div>
+        </section>
+
         {{-- GRN line column order --}}
         @if ($grnColumns)
             @php

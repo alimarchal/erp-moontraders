@@ -34,6 +34,8 @@ class StoreSupplierRequest extends FormRequest
             'is_internal_supplier' => $this->boolean('is_internal_supplier'),
             'is_fmr_allowed' => $this->boolean('is_fmr_allowed'),
             'is_advance_tax_income' => $this->boolean('is_advance_tax_income'),
+            'has_bottle_security' => $this->boolean('has_bottle_security'),
+            'has_domestic_rate' => $this->boolean('has_domestic_rate'),
             'disabled' => $this->boolean('disabled'),
         ]);
     }
@@ -60,6 +62,12 @@ class StoreSupplierRequest extends FormRequest
             'is_internal_supplier' => ['boolean'],
             'is_fmr_allowed' => ['boolean'],
             'is_advance_tax_income' => ['boolean'],
+            'has_bottle_security' => ['boolean'],
+            // A company that takes bottle security needs a rate above zero; otherwise the rate is optional.
+            'bottle_security_rate' => $this->boolean('has_bottle_security')
+                ? ['required', 'numeric', 'gt:0', 'max:9999999']
+                : ['nullable', 'numeric', 'min:0', 'max:9999999'],
+            'has_domestic_rate' => ['boolean'],
             'qty_entry_mode' => ['nullable', Rule::in(['pieces', 'carton', 'invoice_totals'])],
             'grn_invoice_types' => ['nullable', 'array', 'max:10'],
             'grn_invoice_types.*.code' => ['nullable', 'string', 'max:20'],
@@ -97,6 +105,12 @@ class StoreSupplierRequest extends FormRequest
         $validated['is_internal_supplier'] = (bool) ($validated['is_internal_supplier'] ?? false);
         $validated['is_fmr_allowed'] = (bool) ($validated['is_fmr_allowed'] ?? false);
         $validated['is_advance_tax_income'] = (bool) ($validated['is_advance_tax_income'] ?? false);
+        $validated['has_bottle_security'] = (bool) ($validated['has_bottle_security'] ?? false);
+        $validated['has_domestic_rate'] = (bool) ($validated['has_domestic_rate'] ?? false);
+        // The rate stays on the form while the switch is off, so turning it back on needs no retyping.
+        if (array_key_exists('bottle_security_rate', $validated)) {
+            $validated['bottle_security_rate'] = (float) ($validated['bottle_security_rate'] ?? 0);
+        }
         $validated['qty_entry_mode'] = $validated['qty_entry_mode'] ?? 'pieces';
 
         if (array_key_exists('grn_line_columns', $validated)) {

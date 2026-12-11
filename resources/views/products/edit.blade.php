@@ -132,6 +132,7 @@
                     weight:                 {{ Js::from((string) ($product->weight ?? '')) }},
                     cost_price:             {{ Js::from((string) ($product->cost_price ?? '')) }},
                     unit_sell_price:        {{ Js::from((string) ($product->unit_sell_price ?? '')) }},
+                    domestic_selling_price: {{ Js::from((string) ($product->domestic_selling_price ?? '')) }},
                     expiry_price:           {{ Js::from((string) ($product->expiry_price ?? '')) }},
                     reorder_level:          {{ Js::from((string) ($product->reorder_level ?? '')) }},
                     is_active:              '{{ $product->is_active ? '1' : '0' }}',
@@ -154,6 +155,7 @@
                     weight:                 'Weight (kg)',
                     cost_price:             'Cost Price',
                     unit_sell_price:        'Selling Price',
+                    domestic_selling_price: 'Domestic Selling Price',
                     expiry_price:           'Expiry Price',
                     reorder_level:          'Reorder Level',
                     is_active:              'Active Status',
@@ -186,7 +188,7 @@
                             const old = normalise(oldVal);
 
                             // Normalise numeric fields to avoid 950.00 vs 950 mismatch
-                            const numericFields = ['uom_conversion_factor', 'weight', 'cost_price', 'unit_sell_price', 'expiry_price', 'reorder_level'];
+                            const numericFields = ['uom_conversion_factor', 'weight', 'cost_price', 'unit_sell_price', 'domestic_selling_price', 'expiry_price', 'reorder_level'];
                             let normOld = old, normNew = newVal;
                             if (numericFields.includes(field)) {
                                 normOld = old !== '' ? parseFloat(old).toString() : '';

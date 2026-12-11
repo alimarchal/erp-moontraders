@@ -35,6 +35,7 @@ class TicketEntryForms
                 ['name' => 'expenses_amount', 'label' => 'Expenses amount', 'type' => 'number'],
                 ['name' => 'za_point_five_percent_amount', 'label' => '0.50% (ZA) amount', 'type' => 'number'],
                 ['name' => 'claim_adjust_amount', 'label' => 'Claim adjust amount', 'type' => 'number'],
+                ['name' => 'bottle_security_amount', 'label' => 'Bottle security amount', 'type' => 'number'],
                 ['name' => 'remarks', 'label' => 'Remarks', 'type' => 'text', 'span' => 4],
             ],
             TicketType::ClaimEntry => [
@@ -102,7 +103,7 @@ class TicketEntryForms
         $data = array_map(fn ($value) => is_string($value) ? (trim($value) === '' ? null : trim($value)) : $value, $data);
 
         if ($type === TicketType::LedgerEntry) {
-            foreach (['online_amount', 'opening_balance', 'invoice_amount', 'expenses_amount', 'za_point_five_percent_amount', 'claim_adjust_amount'] as $amount) {
+            foreach (['online_amount', 'opening_balance', 'invoice_amount', 'expenses_amount', 'za_point_five_percent_amount', 'claim_adjust_amount', 'bottle_security_amount'] as $amount) {
                 $data[$amount] = $data[$amount] ?? 0;
             }
         }

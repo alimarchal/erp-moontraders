@@ -318,6 +318,15 @@
                                         <td class="text-right px-2 py-1 font-mono">{{ number_format($ledgerAmount, 2) }}
                                         </td>
                                     </tr>
+                                    @if (($selectedSupplier?->has_bottle_security ?? false) || abs($bottleSecurityPayable) >= 0.01)
+                                        {{-- Empty bottle security collected for the supplier: it is in the cash but owed back, so it is minus. --}}
+                                        <tr>
+                                            <td class="text-center px-1 py-1">6a</td>
+                                            <td class="px-2 py-1">Bottle Security Payable (−)</td>
+                                            <td class="text-right px-2 py-1 font-mono">{{ number_format(-$bottleSecurityPayable, 2) }}
+                                            </td>
+                                        </tr>
+                                    @endif
                                     <tr class="bg-gray-50 font-extrabold">
                                         <td class="text-center px-1 py-1 border-t-2 border-black">7</td>
                                         <td class="px-2 py-1 border-t-2 border-black">Total Main Investment as on

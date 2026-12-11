@@ -37,6 +37,7 @@ use App\Http\Controllers\CreditSalesReportController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\CurrentStockController;
 use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\DayEndRunController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeSalaryController;
 use App\Http\Controllers\ExpenseCategoryController;
@@ -71,6 +72,7 @@ use App\Http\Controllers\Reports\CashCollectionDistributorController;
 use App\Http\Controllers\Reports\CashDetailController;
 use App\Http\Controllers\Reports\ChequeRegisterController;
 use App\Http\Controllers\Reports\ClaimRegisterReportController;
+use App\Http\Controllers\Reports\CommercialDomesticSalesController;
 use App\Http\Controllers\Reports\CompanyTargetSummaryController;
 use App\Http\Controllers\Reports\CreditorsLedgerController;
 use App\Http\Controllers\Reports\CustomerAccountStatementController;
@@ -798,6 +800,8 @@ Route::middleware(['auth:sanctum', config('jetstream.auth_session'), 'verified']
         Route::get('/', [SettingsController::class, 'index'])->name('settings.index');
         Route::get('appearance', [AppearanceController::class, 'edit'])->name('settings.appearance.edit');
         Route::put('appearance', [AppearanceController::class, 'update'])->name('settings.appearance.update');
+        Route::get('day-end', [DayEndRunController::class, 'index'])->name('settings.day-end.index');
+        Route::get('day-end/help', [DayEndRunController::class, 'help'])->name('settings.day-end.help');
 
         /* Accounting Configuration */
         Route::resource('account-types', AccountTypeController::class);
@@ -980,6 +984,8 @@ Route::middleware(['auth:sanctum', config('jetstream.auth_session'), 'verified']
         /* Analytics & Tax */
         Route::get('tts-summary', [TtsSummaryReportController::class, 'index'])->name('tts-summary.index');
         Route::get('sales-trade-offer', [SalesTradeOfferReportController::class, 'index'])->name('sales-trade-offer.index');
+        Route::get('commercial-domestic-sales', [CommercialDomesticSalesController::class, 'index'])->name('commercial-domestic-sales.index');
+        Route::get('commercial-domestic-sales/export/excel', [CommercialDomesticSalesController::class, 'exportExcel'])->name('commercial-domestic-sales.export.excel');
         Route::get('roi', [RoiReportController::class, 'index'])->name('roi.index');
         Route::get('summary-roi', [SummaryRoiReportController::class, 'index'])->name('summary-roi.index');
         Route::get('summary-roi/help', [SummaryRoiReportController::class, 'help'])->name('summary-roi.help');

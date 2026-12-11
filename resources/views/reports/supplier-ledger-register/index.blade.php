@@ -283,6 +283,37 @@
                     {{ number_format($currentBalance, 2) }}</div>
             </div>
         </div>
+
+        @if ($bottleSecuritySummary)
+            {{-- Empty bottle security (Nestle 19L): collected in posted settlements, handed to the company by a month-end BS line. --}}
+            <div class="rg-card bg-white rounded-lg shadow p-4 mb-6 border-l-4 border-sky-500" data-testid="ledger-bottle-security">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h3 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                            Empty bottle security
+                            <button type="button" class="rg-info no-print" x-data @click.stop="$dispatch('rg-help', { topic: 'col-bottle' })" aria-label="What Bottle Security means" title="What Bottle Security means">i</button>
+                        </h3>
+                        <p class="text-xs text-gray-500 mt-0.5">Customers' security for empty bottles, taken in sales settlements. It is the company's money: hand it over at month end with a <b>BS</b> line.</p>
+                    </div>
+                    @can('report-audit-ledger-register-create')
+                        @if ($bottleSecuritySummary['pending'] > 0)
+                            <button type="button" x-data
+                                @click="$dispatch('rg-add-entry'); $nextTick(() => $dispatch('rg-bottle-prefill', @js(['amount' => $bottleSecuritySummary['pending'], 'date' => $bottleSecuritySummary['suggested_date'], 'document' => $bottleSecuritySummary['suggested_document']])))"
+                                class="rg-pill inline-flex items-center px-3 py-1.5 text-white text-sm rounded-md bg-sky-600 hover:bg-sky-700" data-testid="ledger-bottle-prefill">
+                                Hand over {{ number_format($bottleSecuritySummary['pending'], 2) }} (BS entry)
+                            </button>
+                        @endif
+                    @endcan
+                </div>
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-3 text-sm">
+                    <div><div class="text-xs text-gray-500">Bottles received (period)</div><div class="font-bold">{{ number_format($bottleSecuritySummary['received_bottles']) }}</div></div>
+                    <div><div class="text-xs text-gray-500">Bottles refunded (period)</div><div class="font-bold">{{ number_format($bottleSecuritySummary['refunded_bottles']) }}</div></div>
+                    <div><div class="text-xs text-gray-500">Net collected (period)</div><div class="font-bold text-sky-700">{{ number_format($bottleSecuritySummary['collected'], 2) }}</div></div>
+                    <div><div class="text-xs text-gray-500">Still to hand over (as of {{ \Carbon\Carbon::parse($bottleSecuritySummary['pending_date'])->format('d-M-Y') }})</div>
+                        <div class="font-bold {{ $bottleSecuritySummary['pending'] < 0 ? 'text-red-700' : 'text-sky-800' }}">{{ number_format($bottleSecuritySummary['pending'], 2) }}</div></div>
+                </div>
+            </div>
+        @endif
     </div>
 
     @endif
@@ -410,6 +441,9 @@
                             <th style="width: 90px;">Expenses<button type="button" class="rg-info no-print" x-data @click.stop="$dispatch('rg-help', { topic: 'col-expenses' })" aria-label="What Expenses means" title="What Expenses means">i</button></th>
                             <th style="width: 90px;">ZA(0.5%)<button type="button" class="rg-info no-print" x-data @click.stop="$dispatch('rg-help', { topic: 'col-za' })" aria-label="What ZA(0.5%) means" title="What ZA(0.5%) means">i</button></th>
                             <th style="width: 90px;">Claim Adjust<button type="button" class="rg-info no-print" x-data @click.stop="$dispatch('rg-help', { topic: 'col-claim' })" aria-label="What Claim Adjust means" title="What Claim Adjust means">i</button></th>
+                            @if ($showBottleSecurity)
+                                <th style="width: 95px;">Bottle Security<button type="button" class="rg-info no-print" x-data @click.stop="$dispatch('rg-help', { topic: 'col-bottle' })" aria-label="What Bottle Security means" title="What Bottle Security means">i</button></th>
+                            @endif
                             <th style="width: 110px;">Balance<button type="button" class="rg-info no-print" x-data @click.stop="$dispatch('rg-help', { topic: 'col-balance' })" aria-label="What Balance means" title="What Balance means">i</button></th>
                             <th style="width: 70px;" class="no-print">Actions</th>
                         </tr>
@@ -427,6 +461,9 @@
                                 <td class="amount-cell">-</td>
                                 <td class="amount-cell">-</td>
                                 <td class="amount-cell">-</td>
+                                @if ($showBottleSecurity)
+                                    <td class="amount-cell">-</td>
+                                @endif
                                 <td class="amount-cell font-bold {{ $openingBalance >= 0 ? 'text-green-700' : 'text-red-700' }}">
                                     {{ number_format($openingBalance, 2) }}
                                 </td>
@@ -479,6 +516,11 @@
                                 <td class="amount-cell" style="vertical-align: middle;">
                                     {{ $entry->document_type !== \App\Enums\DocumentType::Ob && $entry->claim_adjust_amount > 0 ? number_format($entry->claim_adjust_amount, 2) : '-' }}
                                 </td>
+                                @if ($showBottleSecurity)
+                                    <td class="amount-cell text-sky-700" style="vertical-align: middle;">
+                                        {{ $entry->bottle_security_amount > 0 ? number_format($entry->bottle_security_amount, 2) : '-' }}
+                                    </td>
+                                @endif
                                 <td class="amount-cell font-bold {{ $entry->running_balance >= 0 ? 'text-green-700' : 'text-red-700' }}"
                                     style="vertical-align: middle;">
                                     {{ number_format($entry->running_balance, 2) }}
@@ -518,6 +560,7 @@
                                                             'expenses_amount' => $entry->expenses_amount,
                                                             'za_point_five_percent_amount' => $entry->za_point_five_percent_amount,
                                                             'claim_adjust_amount' => $entry->claim_adjust_amount,
+                                                            'bottle_security_amount' => $entry->bottle_security_amount,
                                                             'remarks' => $entry->remarks,
                                                         ]) }})"
                                                         class="rg-icon rg-blue inline-flex items-center px-1.5 py-1 bg-blue-600 text-white text-xs rounded hover:bg-blue-700"
@@ -556,7 +599,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="12" class="text-center py-4 text-gray-500">No ledger entries found for the
+                                <td colspan="{{ $showBottleSecurity ? 13 : 12 }}" class="text-center py-4 text-gray-500">No ledger entries found for the
                                     selected filters.</td>
                             </tr>
                         @endforelse
@@ -602,6 +645,11 @@
                             <td class="amount-cell px-2 py-1">
                                 {{ number_format($entries->sum('claim_adjust_amount'), 2) }}
                             </td>
+                            @if ($showBottleSecurity)
+                                <td class="amount-cell px-2 py-1 text-sky-700">
+                                    {{ number_format($entries->sum('bottle_security_amount'), 2) }}
+                                </td>
+                            @endif
                             <td class="amount-cell px-2 py-1">
                                 {{ $entries->count() > 0 ? number_format($entries->last()->running_balance, 2) : '0.00' }}
                             </td>
@@ -715,8 +763,12 @@
                 @if ($errors->any() && old('_form') === 'add')
                     <div class="rg-flash rg-flash-err mx-6 mt-4" role="alert"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
                 @endif
-                <div class="rg-add-row rg-add-ledger" x-data="{ online: @js(old('online_amount', '')), invoice: @js(old('invoice_amount', '')), expenses: @js(old('expenses_amount', '')), za: @js(old('za_point_five_percent_amount', '')), claim: @js(old('claim_adjust_amount', '')),
-                        get net() { return (+this.online || 0) + (+this.za || 0) + (+this.claim || 0) - (+this.invoice || 0) - (+this.expenses || 0); } }">
+                <div class="rg-add-row rg-add-ledger" x-data="{ online: @js(old('online_amount', '')), invoice: @js(old('invoice_amount', '')), expenses: @js(old('expenses_amount', '')), za: @js(old('za_point_five_percent_amount', '')), claim: @js(old('claim_adjust_amount', '')), bottle: @js(old('bottle_security_amount', '')),
+                        get net() { return (+this.online || 0) + (+this.za || 0) + (+this.claim || 0) - (+this.invoice || 0) - (+this.expenses || 0) - (+this.bottle || 0); } }"
+                    x-on:rg-bottle-prefill.window="online = ''; invoice = ''; expenses = ''; za = ''; claim = ''; bottle = $event.detail.amount;
+                        $root.closest('form').querySelector('#add_lr_date').value = $event.detail.date;
+                        $root.closest('form').querySelector('#add_lr_doc').value = $event.detail.document;
+                        const type = $root.closest('form').querySelector('#add_lr_type'); type.value = 'BS'; window.rgSyncSelects && window.rgSyncSelects($root.closest('form'));">
                     <div><label for="add_lr_date">Date</label>
                         <input id="add_lr_date" type="date" name="transaction_date" value="{{ old('transaction_date', now()->format('Y-m-d')) }}" max="{{ now()->format('Y-m-d') }}"
                             @if(!$supplierLedgerDateEditable) min="{{ now()->format('Y-m-d') }}" @endif required></div>
@@ -740,6 +792,11 @@
                         <input id="add_lr_za" type="number" name="za_point_five_percent_amount" step="0.01" min="0" inputmode="decimal" value="{{ old('za_point_five_percent_amount') }}" placeholder="0.00" class="rg-amount" x-model="za"></div>
                     <div><label for="add_lr_claim">Claim adjust</label>
                         <input id="add_lr_claim" type="number" name="claim_adjust_amount" step="0.01" min="0" inputmode="decimal" value="{{ old('claim_adjust_amount') }}" placeholder="0.00" class="rg-amount" x-model="claim"></div>
+                    @if ($showBottleSecurity)
+                        <div><label for="add_lr_bottle">Bottle security</label>
+                            <input id="add_lr_bottle" type="number" name="bottle_security_amount" step="0.01" min="0" inputmode="decimal" value="{{ old('bottle_security_amount') }}" placeholder="0.00" class="rg-amount" x-model="bottle"
+                                title="Month-end: the empty bottle security collected this month, handed over to the company (type BS)"></div>
+                    @endif
                     <div class="rg-add-effect" aria-live="polite">
                         <span>Effect on balance</span>
                         <b :class="net < 0 ? 'text-red-700' : 'text-green-700'"
@@ -747,7 +804,7 @@
                         <small>Balance after: <span x-text="({{ (float) $currentBalance }} + net).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></span></small>
                     </div>
                 </div>
-                <p class="rg-add-note">Online, ZA and claim adjust raise the balance; invoice and expenses lower it. Opening balances are set from the Opening balances card. Post the line from the register after saving.</p>
+                <p class="rg-add-note">Online, ZA and claim adjust raise the balance; invoice and expenses lower it.@if ($showBottleSecurity) Bottle security (type BS, month end) lowers it too: the bottle cash collected in settlements is handed over to the company.@endif Opening balances are set from the Opening balances card. Post the line from the register after saving.</p>
                 <div class="rg-add-foot">
                     <button type="button" @click="open = false" class="rg-pill rg-pill-grey">Cancel</button>
                     <button type="submit" class="rg-pill rg-pill-green">Save entry</button>
@@ -858,6 +915,16 @@
                                 <x-input type="number" name="claim_adjust_amount" step="0.01" min="0"
                                     x-model="entry.claim_adjust_amount" class="mt-1 block w-full" />
                             </div>
+                            @if ($showBottleSecurity)
+                                <div>
+                                    <x-label value="Bottle Security" />
+                                    <x-input type="number" name="bottle_security_amount" step="0.01" min="0"
+                                        x-model="entry.bottle_security_amount" class="mt-1 block w-full" />
+                                </div>
+                            @else
+                                {{-- Keeps a saved amount when the column is hidden, so an edit never wipes it. --}}
+                                <input type="hidden" name="bottle_security_amount" :value="entry.bottle_security_amount ?? 0">
+                            @endif
                             <div class="col-span-2">
                                 <x-label value="Remarks" />
                                 <textarea name="remarks" x-model="entry.remarks" rows="2"

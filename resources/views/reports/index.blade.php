@@ -268,7 +268,7 @@
                     </section>
                 @endcanany
 
-                @canany(['report-audit-company-target-summary', 'report-sales-daily-sales', 'report-sales-settlement', 'report-sales-shop-list'])
+                @canany(['report-audit-company-target-summary', 'report-sales-daily-sales', 'report-sales-settlement', 'report-sales-commercial-domestic', 'report-sales-shop-list'])
                     <section x-show="sectionVisible($el)" data-settings-section class="mb-6 break-inside-avoid">
                         <p class="px-4 mb-1 text-[11px] font-semibold uppercase tracking-widest text-gray-500">Sales Analysis</p>
                         <div class="reports-group bg-white rounded-2xl overflow-hidden shadow-lg hover:shadow-[0_20px_60px_-10px_rgba(0,0,0,0.15)] hover:-translate-y-0.5 transition-all duration-200">
@@ -305,6 +305,17 @@
                                             viewBox="0 0 24 24" stroke-width="1.8">
                                             <path stroke-linecap="round" stroke-linejoin="round"
                                                 d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
+                                        </svg>
+                                    </x-slot>
+                                </x-settings-row>
+                            @endcan
+                            @can('report-sales-commercial-domestic')
+                                <x-settings-row data-settings-item data-search="commercial domestic sales two rates nestle 19l water market domestic rate premium sales analysis sales, settlements and targets" x-bind:hidden="! matches($el)" href="{{ route('reports.commercial-domestic-sales.index') }}"
+                                    label="Commercial / Domestic Sales" description="Units and value sold at each rate, with the Domestic extra"
+                                    icon-bg="bg-sky-500">
+                                    <x-slot name="icon">
+                                        <svg class="w-[18px] h-[18px] text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
                                         </svg>
                                     </x-slot>
                                 </x-settings-row>

@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
+use App\Models\ChartOfAccount;
 use App\Models\ChequeClearing;
 use App\Models\Employee;
+use App\Models\ExpenseDetail;
 use App\Models\ExpenseVendorPayment;
 use App\Models\ExpenseVoucher;
 use App\Models\PayrollRun;
@@ -20,6 +22,7 @@ use Illuminate\Http\Response;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\View\View;
 
@@ -102,7 +105,8 @@ class CashCollectionDistributorController extends Controller implements HasMiddl
             $date = now()->format('Y-m-d');
             $request->session()->now('warning', 'The date was not valid, so today is shown.');
         }
-        $designation = $request->input('designation', 'Salesman');
+        // Every designation by default: the cash box holds the cash of every settlement, not only salesmen's.
+        $designation = $request->input('designation');
         $employeeIds = array_filter((array) $request->input('employee_ids', []));
 
         $suppliers = Supplier::query()
@@ -191,10 +195,11 @@ class CashCollectionDistributorController extends Controller implements HasMiddl
         $vouchers = $voucherCash['rows'];
         $vendorPayments = $this->vendorPaymentRows($supplierId, $date);
         $salaries = $this->salaryRows($supplierId, $date);
-        $expenses = $vouchers->concat($vendorPayments)->concat($salaries)->values();
+        $expenseDetails = $this->expenseDetailRows($supplierId, $date);
+        $expenses = $vouchers->concat($vendorPayments)->concat($salaries)->concat($expenseDetails)->values();
         $expenseTotal = (float) $expenses->sum('amount');
         $tables['expenses'] = [
-            'no' => 4, 'title' => 'Expenses', 'explain' => 'cash paid out today: vouchers, vendor payments and salaries',
+            'no' => 4, 'title' => 'Expenses', 'explain' => 'cash paid out today: vouchers, vendor payments, salaries and expense details',
             'cols' => [['#', 'c', 8], ['Party Name', '', 46], ['Distribution', '', 24], ['Amount', 'n', 22]],
             'rows' => $expenses->map(fn ($row, $i) => [$i + 1, $row['party'], $row['company'], $signed($row['amount'])])->all(),
             'total' => ['label' => 'Total expenses', 'span' => 3, 'cells' => [$total($expenseTotal)]],
@@ -224,6 +229,7 @@ class CashCollectionDistributorController extends Controller implements HasMiddl
                 ['Less: expenses paid (cash and advance vouchers, net of returned)', $total($vouchers->sum('amount'))],
                 ['Less: vendor payments (cash)', $total($vendorPayments->sum('amount'))],
                 ['Less: salaries paid (cash)', $total($salaries->sum('amount'))],
+                ['Less: expense details (posted, paid from cash)', $total($expenseDetails->sum('amount'))],
                 ['Cash in hand', $total($cashInHand)],
                 ['Bank slips', $total($totals['slips'])],
                 ['Bank transfers / online from customer', $total($totals['transfers'])],
@@ -233,6 +239,14 @@ class CashCollectionDistributorController extends Controller implements HasMiddl
             'total' => ['label' => 'Total collection (cash + slips + online + cheques received)', 'span' => 1, 'cells' => [$total($collectionTotal)]],
             'bold' => [1], 'empty' => '',
         ];
+
+        // The ledger has no company or salesman on its cash lines, so the check against it is only shown for the
+        // whole cash box: every company, every designation, every salesman.
+        if ($allCompanies && blank($designation) && $employeeIds === []) {
+            $ledgerCash = $this->cashLedgerMovement($date);
+            $tables['summary']['rows'][] = ['Check: Cash ledger 1121, net for the day', $total($ledgerCash)];
+            $tables['summary']['rows'][] = ['Check: difference (cash in hand − ledger), should be 0.00', $total($cashInHand - $ledgerCash)];
+        }
 
         if (! $allCompanies) {
             $tables['salesmen'] = $this->salesmanTable($settlements, $money, $total);
@@ -294,7 +308,9 @@ class CashCollectionDistributorController extends Controller implements HasMiddl
         return SalesSettlementCheque::query()
             ->with('salesSettlement.employee:id,name,supplier_id,designation')
             ->where('status', 'cleared')
-            ->whereDate('cleared_date', $date)
+            // Cheques cleared before the cleared date was kept are booked on the day they were marked cleared.
+            ->where(fn ($query) => $query->whereDate('cleared_date', $date)
+                ->orWhere(fn ($legacy) => $legacy->whereNull('cleared_date')->whereDate('status_updated_at', $date)))
             ->whereHas('salesSettlement', fn ($query) => $this->ofSalesmen($query, $designation, $employeeIds))
             ->get()
             ->each(fn (SalesSettlementCheque $cheque) => $cheque->setAttribute('company_id', (int) ($cheque->salesSettlement->supplier_id ?? $cheque->salesSettlement->employee?->supplier_id)))
@@ -323,13 +339,13 @@ class CashCollectionDistributorController extends Controller implements HasMiddl
             + (float) $settlement->recoveries->where('payment_method', '!=', 'cash')->sum('amount');
     }
 
+    /**
+     * The cash a settlement booked into 1121 Cash when it was posted. The note count normally adds up to the same
+     * figure; where an old settlement's count differs, the difference shows on the "Cash not counted" line.
+     */
     private function cashOf(SalesSettlement $settlement): float
     {
-        $denomination = $settlement->cashDenominations->first();
-
-        return ($denomination && $denomination->total_amount > 0)
-            ? (float) $denomination->total_amount
-            : (float) $settlement->cash_collected;
+        return (float) $settlement->cash_collected;
     }
 
     /**
@@ -595,6 +611,50 @@ class CashCollectionDistributorController extends Controller implements HasMiddl
                 'amount' => (float) $run->total_net,
             ])
             ->values();
+    }
+
+    /**
+     * Posted expense details of the day (salaries, fuel, van work… entered per company, usually at month end).
+     * Each one is booked Dr expense, Cr 1121 Cash, so it leaves the cash box like a voucher does.
+     *
+     * @return Collection<int, array{party: string, company: string, amount: float}>
+     */
+    private function expenseDetailRows(?int $supplierId, string $date): Collection
+    {
+        $cashAccountId = ChartOfAccount::where('account_code', '1121')->value('id');
+        $categories = ExpenseDetail::categoryOptions();
+
+        return ExpenseDetail::query()
+            ->with('supplier:id,supplier_name,short_name')
+            ->whereNotNull('posted_at')
+            ->where('credit_account_id', $cashAccountId)
+            ->when($supplierId, fn ($query) => $query->where('supplier_id', $supplierId))
+            ->whereDate('transaction_date', $date)
+            ->orderByDesc('amount')
+            ->get()
+            ->map(fn (ExpenseDetail $expense) => [
+                'party' => 'Expense detail - '.($categories[$expense->category] ?? $expense->category).($expense->description ? ' ('.$expense->description.')' : ''),
+                'company' => $this->companyName($expense->supplier),
+                'amount' => (float) $expense->amount,
+            ])
+            ->values();
+    }
+
+    /**
+     * Net movement of 1121 Cash in the posted ledger on the day (debits less credits).
+     */
+    private function cashLedgerMovement(string $date): float
+    {
+        $cashAccountId = ChartOfAccount::where('account_code', '1121')->value('id');
+
+        return (float) DB::table('journal_entry_details as line')
+            ->join('journal_entries as entry', 'entry.id', '=', 'line.journal_entry_id')
+            ->where('entry.status', 'posted')
+            ->whereNull('entry.deleted_at')
+            ->where('line.chart_of_account_id', $cashAccountId)
+            ->whereDate('entry.entry_date', $date)
+            ->selectRaw('COALESCE(SUM(line.debit), 0) - COALESCE(SUM(line.credit), 0) as net')
+            ->value('net');
     }
 
     /**

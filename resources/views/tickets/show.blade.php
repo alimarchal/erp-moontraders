@@ -5,6 +5,7 @@
     $money = fn ($value) => $value === null ? '—' : number_format((float) $value, 2);
     $signed = fn ($value) => ($value >= 0 ? '+' : '').number_format((float) $value, 2);
     $statusTone = ['pending' => 'ak-status-amber', 'approved' => 'ak-status-green', 'rejected' => 'ak-status-red'];
+    $heroTone = ['pending' => 'is-amber', 'approved' => 'is-green', 'rejected' => 'is-red'];
     $historyMeta = ['created' => ['Submitted', ''], 'updated' => ['Edited', 'is-grey'], 'approved' => ['Approved', 'is-green'], 'rejected' => ['Rejected', 'is-red']];
     $authUser = auth()->user();
     $applyPermission = $ticket->type->applyPermission();
@@ -21,24 +22,26 @@
                 <nav class="ak-crumbs" aria-label="Breadcrumb">
                     <a href="{{ route('tickets.index') }}">Tickets</a><span aria-hidden="true">›</span><span>{{ $ticket->ticket_number }}</span>
                 </nav>
-                <div class="ak-person" style="align-items:center; margin-top:6px">
-                    <span class="ak-avatar" style="width:48px; height:48px" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="{{ $ticket->type->iconPath() }}" /></svg>
+                <div class="tk-hero">
+                    <span class="tk-hero-icon {{ $heroTone[$ticket->status->value] ?? '' }}" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="{{ $ticket->type->iconPath() }}" /></svg>
                     </span>
-                    <div>
-                        <h1 class="ak-title" style="margin:0">{{ $ticket->title }}</h1>
-                        <p class="ak-sub" style="margin-top:2px">
-                            {{ $ticket->ticket_number }} &middot; {{ $ticket->type->label() }} &middot; {{ $ticket->supplier->supplier_name ?? 'No company' }}
-                            &middot; <span class="ak-status {{ $statusTone[$ticket->status->value] }}"><i aria-hidden="true"></i>{{ $ticket->status->label() }}</span>
+                    <div style="min-width:0">
+                        <h1 class="ak-title">{{ $ticket->title }}</h1>
+                        <p class="tk-hero-meta">
+                            <span class="ak-status {{ $statusTone[$ticket->status->value] }}"><i aria-hidden="true"></i>{{ $ticket->status->label() }}</span>
+                            <b>{{ $ticket->ticket_number }}</b><span class="tk-dot" aria-hidden="true"></span>
+                            <span>{{ $ticket->type->label() }}</span><span class="tk-dot" aria-hidden="true"></span>
+                            <span>{{ $ticket->supplier->supplier_name ?? 'No company' }}</span>
                         </p>
                     </div>
                 </div>
             </div>
             <div class="ak-head-actions">
-                <a href="{{ route('tickets.index') }}" class="ak-btn ak-btn-outline"><span aria-hidden="true">←</span> Back to Tickets</a>
+                <a href="{{ route('tickets.index') }}" class="ak-btn ak-btn-outline"><span aria-hidden="true">‹</span> Tickets</a>
                 <button type="button" class="ak-btn ak-btn-outline" onclick="window.print()">Print</button>
                 @if ($canEdit)
-                    <a href="{{ route('tickets.edit', $ticket) }}" class="ak-btn ak-btn-outline">Edit</a>
+                    <a href="{{ route('tickets.edit', $ticket) }}" class="ak-btn ak-btn-primary">Edit</a>
                 @endif
             </div>
         </div>
@@ -46,6 +49,7 @@
 
     @include('settings.partials.ui-style')
     @include('tickets.partials.style')
+    @include('tickets.partials.apple')
 
     <div class="ak-page tk-show" x-data="{ confirmDelete: false, deleting: false }">
         <div class="ak-print-head">
@@ -61,7 +65,10 @@
         <x-validation-errors class="mb-4" />
 
         @if ($ticket->description)
-            <div class="uf-note uf-note-info"><b>Description:</b> <span style="white-space:pre-line">{{ $ticket->description }}</span></div>
+            <div class="uf-note uf-note-info tk-desc-note">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 0 1 .865-.501 48.172 48.172 0 0 0 3.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z" /></svg>
+                <div><small>Description</small><span style="white-space:pre-line">{{ $ticket->description }}</span></div>
+            </div>
         @endif
 
         <div class="tk-grid">
@@ -75,7 +82,7 @@
                                 <span class="ak-pill">New SKU</span>
                             </header>
                             <div class="uf-body">
-                                <dl class="tk-list" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); column-gap:24px">
+                                <dl class="tk-list tk-list-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); column-gap:24px">
                                     @foreach ([
                                         'Company' => $suppliers[$data['supplier_id'] ?? null] ?? null,
                                         'Category' => $categories[$data['category_id'] ?? null] ?? null,
@@ -109,7 +116,7 @@
                                 @endif
                             </header>
                             <div class="uf-body" style="padding-bottom:6px">
-                                <dl class="tk-list" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); column-gap:24px">
+                                <dl class="tk-list tk-list-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); column-gap:24px">
                                     <div><dt>Company</dt><dd>{{ $suppliers[$data['supplier_id']] ?? '—' }}</dd></div>
                                     <div><dt>Warehouse</dt><dd>{{ \App\Models\Warehouse::whereKey($data['warehouse_id'])->value('warehouse_name') ?? '—' }}</dd></div>
                                     <div><dt>Reason</dt><dd>{{ $data['reason'] }}</dd></div>
@@ -122,15 +129,15 @@
                                     <tbody>
                                         @foreach ($lines as $line)
                                             <tr>
-                                                <td class="ak-strong">{{ $products[$line['product_id']] ?? '—' }}</td>
-                                                <td>{{ $batchCodes[$line['stock_batch_id']] ?? '—' }}</td>
-                                                <td class="ak-num ak-muted">{{ number_format((float) $line['system_quantity'], 3) }}</td>
-                                                <td class="ak-num">{{ number_format((float) $line['actual_quantity'], 3) }}</td>
-                                                <td class="ak-num {{ $line['adjustment_quantity'] > 0 ? 'tk-up' : ($line['adjustment_quantity'] < 0 ? 'tk-down' : 'tk-flat') }}">{{ $signed($line['adjustment_quantity']) }}</td>
-                                                <td class="ak-num">{{ isset($line['selling_price']) && $line['selling_price'] !== '' && $line['selling_price'] !== null ? $money($line['selling_price']) : '—' }}@if (isset($line['selling_price']) && $line['selling_price'] !== '' && ($line['selling_scope'] ?? 'batch') === 'all') <small class="ak-muted">all batches</small>@endif</td>
-                                                <td class="ak-num">{{ $money($line['unit_cost']) }}</td>
+                                                <td class="ak-strong" data-label="Product">{{ $products[$line['product_id']] ?? '—' }}</td>
+                                                <td data-label="Batch">{{ $batchCodes[$line['stock_batch_id']] ?? '—' }}</td>
+                                                <td data-label="System" class="ak-num ak-muted">{{ number_format((float) $line['system_quantity'], 3) }}</td>
+                                                <td data-label="Counted" class="ak-num">{{ number_format((float) $line['actual_quantity'], 3) }}</td>
+                                                <td data-label="Difference" class="ak-num {{ $line['adjustment_quantity'] > 0 ? 'tk-up' : ($line['adjustment_quantity'] < 0 ? 'tk-down' : 'tk-flat') }}">{{ $signed($line['adjustment_quantity']) }}</td>
+                                                <td data-label="Selling cost" class="ak-num">{{ isset($line['selling_price']) && $line['selling_price'] !== '' && $line['selling_price'] !== null ? $money($line['selling_price']) : '—' }}@if (isset($line['selling_price']) && $line['selling_price'] !== '' && ($line['selling_scope'] ?? 'batch') === 'all') <small class="ak-muted">all batches</small>@endif</td>
+                                                <td data-label="Unit cost" class="ak-num">{{ $money($line['unit_cost']) }}</td>
                                                 @php $lineValue = $line['adjustment_value'] + ($line['revaluation_value'] ?? 0); @endphp
-                                                <td class="ak-num ak-strong {{ $lineValue < 0 ? 'tk-down' : 'tk-up' }}">{{ $signed($lineValue) }}@if (abs($line['adjustment_quantity']) < 0.0005 && ! empty($line['revaluation_value'])) <small class="ak-muted">cost only</small>@endif</td>
+                                                <td data-label="Value" class="ak-num ak-strong {{ $lineValue < 0 ? 'tk-down' : 'tk-up' }}">{{ $signed($lineValue) }}@if (abs($line['adjustment_quantity']) < 0.0005 && ! empty($line['revaluation_value'])) <small class="ak-muted">cost only</small>@endif</td>
                                             </tr>
                                         @endforeach
                                     </tbody>
@@ -159,7 +166,7 @@
                                 @endif
                             </header>
                             <div class="uf-body">
-                                <dl class="tk-list" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); column-gap:24px">
+                                <dl class="tk-list tk-list-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); column-gap:24px">
                                     @foreach ($entryFields as $field)
                                         @php $raw = $data[$field['name']] ?? null; $shown = $field['type'] === 'select' ? ($field['options'][$raw] ?? $raw) : ($field['type'] === 'number' && $raw !== null && $raw !== '' ? number_format((float) $raw, 2) : $raw); @endphp
                                         @continue($raw === null || $raw === '')
@@ -167,19 +174,19 @@
                                     @endforeach
                                 </dl>
                                 @if ($ticket->type === TicketType::NewCustomer && $ticket->isPending() && auth()->user()->can('ticket-approve'))
-                                    <form method="POST" action="{{ route('tickets.customer-code', $ticket) }}" class="tk-gen4" style="margin-top:16px; align-items:end">
+                                    <form method="POST" action="{{ route('tickets.customer-code', $ticket) }}" class="tk-gen4 tk-code-form" style="margin-top:16px; align-items:end">
                                         @csrf
                                         <div class="tk-span2">
                                             <label class="tk-label" for="customer_code">Customer code {{ ! empty($data['code_generated']) ? '(made by the system)' : '' }} <span class="uf-req">*</span></label>
                                             <input id="customer_code" name="customer_code" type="text" value="{{ old('customer_code', $data['customer_code'] ?? '') }}" required maxlength="191" autocomplete="off" data-code-check="{{ route('tickets.customer-code.check') }}" data-except="{{ $ticket->uuid }}">
-                                            @error('customer_code')<p style="margin:6px 0 0; color:#b91c1c; font-size:13px">{{ $message }}</p>@enderror
+                                            @error('customer_code')<p class="tk-field-error">{{ $message }}</p>@enderror
                                         </div>
                                         <div><button type="submit" class="ak-btn ak-btn-outline" style="height:40px">Change code</button></div>
                                     </form>
                                 @endif
                             </div>
                             @if ($ticket->type !== TicketType::NewCustomer)
-                                <div class="tk-warn" style="background:#eff6ff; color:#1e3a8a; border-color:#bfdbfe">Approving only creates this entry. Posting it to the general ledger stays a separate step on its own screen.</div>
+                                <div class="tk-warn is-info">Approving only creates this entry. Posting it to the general ledger stays a separate step on its own screen.</div>
                             @endif
                         @elseif ($ticket->type === TicketType::ReactivateSku)
                             <header class="uf-card-head">
@@ -205,10 +212,10 @@
                                     <tbody>
                                         @foreach ($item->priceChanges() as $change)
                                             <tr>
-                                                <td class="ak-strong">{{ $change['label'] }}</td>
-                                                <td class="ak-num ak-muted">{{ $money($change['old']) }}</td>
-                                                <td class="ak-num ak-strong">{{ $money($change['new']) }}</td>
-                                                <td class="ak-num {{ $change['difference'] > 0 ? 'tk-up' : ($change['difference'] < 0 ? 'tk-down' : 'tk-flat') }}">{{ $signed($change['difference']) }}</td>
+                                                <td class="ak-strong" data-label="Field">{{ $change['label'] }}</td>
+                                                <td data-label="Old" class="ak-num ak-muted">{{ $money($change['old']) }}</td>
+                                                <td data-label="New" class="ak-num ak-strong">{{ $money($change['new']) }}</td>
+                                                <td data-label="Difference" class="ak-num {{ $change['difference'] > 0 ? 'tk-up' : ($change['difference'] < 0 ? 'tk-down' : 'tk-flat') }}">{{ $signed($change['difference']) }}</td>
                                             </tr>
                                         @endforeach
                                     </tbody>
@@ -229,8 +236,8 @@
                                 @endif
                             @endif
                             @if ($item->new_unit_sell_price !== null)
-                                <div class="uf-body" style="padding-top:12px; padding-bottom:12px; border-top:1px solid var(--ak-line)">
-                                    <span class="ak-muted" style="font-size:12px; text-transform:uppercase; letter-spacing:.03em">Selling price applies to</span><br>
+                                <div class="tk-foot-row">
+                                    <span class="tk-foot-label">Selling price applies to</span>
                                     @if ($item->apply_to_all_batches)
                                         <span class="tk-chip">All batches with stock</span>
                                     @else
@@ -242,7 +249,7 @@
                             @endif
                         @endif
                         @if ($item->remarks)
-                            <div class="uf-body" style="padding-top:10px; padding-bottom:10px; border-top:1px solid var(--ak-line); font-size:13px"><b>Remarks:</b> {{ $item->remarks }}</div>
+                            <div class="tk-foot-row"><span class="tk-foot-label">Remarks</span>{{ $item->remarks }}</div>
                         @endif
                     </section>
                 @endforeach
@@ -254,11 +261,11 @@
                 @endif
                 @if ($canReview)
                     @php $isAdjustment = $ticket->type === TicketType::StockAdjustment; @endphp
-                    <section class="uf-card" aria-label="Review" style="border-color:var(--ak-navy)">
+                    <section class="uf-card tk-review" aria-label="Review">
                         <header class="uf-card-head"><h2 class="uf-card-title">Review</h2></header>
                         <form method="POST" action="{{ route('tickets.approve', $ticket) }}" class="uf-body" x-data="{ modal: null, remarksMissing: false, submitting: false }" @submit="if (submitting) { $event.preventDefault(); return; } submitting = true" @pageshow.window="submitting = false">
                             @csrf
-                            <p class="ak-muted" style="margin:0 0 10px; font-size:13px">
+                            <p class="tk-hint">
                                 @if ($isAdjustment)
                                     Approving creates the stock adjustment and <b>posts it</b> (stock, valuation and journal entry), exactly like posting it on the Stock Adjustments screen.
                                 @else
@@ -266,25 +273,26 @@
                                 @endif
                             </p>
                             <textarea name="review_remarks" x-ref="remarks" rows="3" class="tk-textarea" placeholder="Remarks (required to reject)" @input="remarksMissing = false">{{ old('review_remarks') }}</textarea>
-                            <p x-show="remarksMissing" x-cloak style="margin:6px 0 0; color:#b91c1c; font-size:13px">Write the reason before rejecting.</p>
-                            <div style="display:flex; gap:8px; margin-top:12px">
-                                <button type="button" class="ak-btn ak-btn-danger-outline" style="flex:1"
+                            <p x-show="remarksMissing" x-cloak class="tk-field-error">Write the reason before rejecting.</p>
+                            <div class="tk-review-actions">
+                                <button type="button" class="ak-btn ak-btn-danger-outline"
                                     @click="if (! $refs.remarks.value.trim()) { remarksMissing = true; $refs.remarks.focus(); } else { modal = 'reject' }">Reject</button>
-                                <button type="button" class="ak-btn ak-btn-success" style="flex:1" @click="modal = 'approve'">{{ $isAdjustment ? 'Approve & post' : 'Approve' }}</button>
+                                <button type="button" class="ak-btn ak-btn-success" @click="modal = 'approve'">{{ $isAdjustment ? 'Approve & post' : 'Approve' }}</button>
                             </div>
 
                             {{-- Confirmation modals (same look as the other screens) --}}
                             <div class="uf-modal" x-show="modal" x-cloak style="display:none" @keydown.escape.window="modal = null" role="dialog" aria-modal="true">
-                                <div class="uf-modal-bg" x-show="modal" x-transition.opacity @click="modal = null"></div>
-                                <div class="uf-modal-box" x-show="modal" x-transition>
+                                <div class="uf-modal-bg" x-show="modal" x-transition:enter="tk-fade-enter" x-transition:enter-start="tk-fade-from" x-transition:leave="tk-fade-leave" x-transition:leave-end="tk-fade-from" @click="modal = null"></div>
+                                <div class="uf-modal-box" x-show="modal" x-transition:enter="tk-sheet-enter" x-transition:enter-start="tk-sheet-from" x-transition:leave="tk-sheet-leave" x-transition:leave-end="tk-sheet-from">
                                     <div class="uf-modal-body">
                                         <span class="uf-modal-icon" :class="modal === 'reject' ? 'ak-pill-red' : 'ak-pill'" aria-hidden="true">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.01" /></svg>
+                                            <svg x-show="modal === 'reject'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+                                            <svg x-show="modal === 'approve'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
                                         </span>
-                                        <div style="flex:1">
+                                        <div style="width:100%">
                                             <h3 x-text="modal === 'reject' ? 'Reject {{ $ticket->ticket_number }}?' : '{{ $isAdjustment ? 'Approve and post' : 'Approve' }} {{ $ticket->ticket_number }}?'"></h3>
-                                            <p style="margin:8px 0 0; font-size:14px; color:#334155" x-show="modal === 'reject'">Nothing in the system changes. The requester sees your remarks.</p>
-                                            <p style="margin:8px 0 0; font-size:14px; color:#334155" x-show="modal === 'approve'">
+                                            <p x-show="modal === 'reject'">Nothing in the system changes. The requester sees your remarks.</p>
+                                            <p x-show="modal === 'approve'">
                                                 {{ $isAdjustment ? 'The stock adjustment is created and posted now. This moves stock and creates a journal entry.' : 'The change is applied to the system now and written to the price change log.' }}
                                             </p>
                                             @if ($isAdjustment)
@@ -321,8 +329,8 @@
                             <div><dt>Items</dt><dd>{{ $ticket->items->count() }}</dd></div>
                         </dl>
                         @if ($canDelete)
-                            <div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--ak-line)">
-                                <button type="button" class="ak-btn ak-btn-danger-outline" style="width:100%" @click="confirmDelete = true">Delete ticket</button>
+                            <div class="tk-danger-zone">
+                                <button type="button" class="ak-btn ak-btn-danger-outline" @click="confirmDelete = true">Delete ticket</button>
                             </div>
                         @endif
                     </div>
@@ -351,12 +359,12 @@
 
         @if ($canDelete)
             <div class="uf-modal" x-show="confirmDelete" x-cloak style="display:none" @keydown.escape.window="confirmDelete = false" role="dialog" aria-modal="true">
-                <div class="uf-modal-bg" x-show="confirmDelete" x-transition.opacity @click="confirmDelete = false"></div>
-                <div class="uf-modal-box" x-show="confirmDelete" x-transition>
+                <div class="uf-modal-bg" x-show="confirmDelete" x-transition:enter="tk-fade-enter" x-transition:enter-start="tk-fade-from" x-transition:leave="tk-fade-leave" x-transition:leave-end="tk-fade-from" @click="confirmDelete = false"></div>
+                <div class="uf-modal-box" x-show="confirmDelete" x-transition:enter="tk-sheet-enter" x-transition:enter-start="tk-sheet-from" x-transition:leave="tk-sheet-leave" x-transition:leave-end="tk-sheet-from">
                     <div class="uf-modal-body">
-                        <span class="uf-modal-icon ak-pill-red" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.01" /></svg></span>
+                        <span class="uf-modal-icon ak-pill-red" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.35 9m-4.78 0L9.26 9m9.97-3.21c.34.05.68.11 1.02.17m-1.02-.17L18.16 19.67A2.25 2.25 0 0 1 15.92 21.75H8.08a2.25 2.25 0 0 1-2.24-2.08L4.77 5.79m14.46 0a48.1 48.1 0 0 0-3.48-.4m-12 .57c.34-.06.68-.12 1.02-.17m0 0a48.1 48.1 0 0 1 3.48-.4m7.5 0v-.92c0-1.18-.91-2.16-2.09-2.2a51.96 51.96 0 0 0-3.32 0c-1.18.04-2.09 1.02-2.09 2.2v.92m7.5 0a48.67 48.67 0 0 0-7.5 0" /></svg></span>
                         <div><h3>Delete ticket {{ $ticket->ticket_number }}?</h3>
-                            <p style="margin:8px 0 0; font-size:14px; color:#334155">The ticket and its history are removed. Nothing in the system was changed by it.</p></div>
+                            <p>The ticket and its history are removed. Nothing in the system was changed by it.</p></div>
                     </div>
                     <form method="POST" action="{{ route('tickets.destroy', $ticket) }}" class="uf-modal-foot" @submit="if (deleting) { $event.preventDefault(); return; } deleting = true">
                         @csrf

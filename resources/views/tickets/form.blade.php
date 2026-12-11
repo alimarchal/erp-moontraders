@@ -356,7 +356,7 @@
                 </div>
                 <span class="ak-pill" x-text="productCount() + ' line(s) · value ' + signed(adjTotal())"></span>
             </header>
-            <div style="overflow-x:auto">
+            <div class="tk-grid-wrap">
                 <table class="tk-grid-table">
                     <thead><tr>
                         <th style="width:36px">#</th><th style="min-width:210px">Product</th><th style="min-width:190px">Batch</th>
@@ -366,13 +366,13 @@
                     <template x-for="(row, index) in rows" :key="row.uid">
                         <tbody>
                             <tr>
-                                <td class="ak-muted" x-text="index + 1"></td>
-                                <td>
+                                <td class="tk-row-num" x-text="index + 1"></td>
+                                <td class="tk-wide" data-label="Product">
                                     <input type="hidden" :name="`items[${index}][product_id]`" :value="row.product_id">
                                     <input type="hidden" :name="`items[${index}][uom_id]`" :value="row.uom_id">
                                     <select class="tk-product-select" x-init="initPicker($el, row)"></select>
                                 </td>
-                                <td>
+                                <td class="tk-wide" data-label="Batch">
                                     <select class="tk-mini" :name="`items[${index}][stock_batch_id]`" :disabled="!row.product_id || !adj.warehouse_id" @change="pickBatch(row, $event.target.value)">
                                         <option value="" x-text="!adj.warehouse_id ? 'Choose a warehouse first' : (row.loading ? 'Loading…' : (row.product_id && row.batches.length === 0 ? 'No stock in this warehouse' : 'Select batch'))"></option>
                                         <template x-for="batch in row.batches" :key="batch.id">
@@ -385,20 +385,20 @@
                                     </label>
                                     <input type="hidden" :name="`items[${index}][selling_scope]`" :value="row.selling_scope">
                                 </td>
-                                <td class="tk-cell"><input type="number" step="0.001" readonly tabindex="-1" :name="`items[${index}][system_quantity]`" :value="row.system_quantity" style="background:#f8fafc"></td>
-                                <td class="tk-cell"><input type="number" step="0.001" min="0" :disabled="!row.stock_batch_id" :name="`items[${index}][actual_quantity]`" x-model="row.actual_quantity" placeholder="count"></td>
-                                <td><span x-show="adjDiff(row) !== null" class="tk-delta" :class="adjDiff(row) > 0 ? 'tk-delta-up' : (adjDiff(row) < 0 ? 'tk-delta-down' : 'tk-delta-flat')" x-text="signed(adjDiff(row))"></span> <small x-show="costOnly(row)" class="ak-muted">selling cost only</small></td>
-                                <td class="tk-cell">
-                                    <input type="number" step="0.01" min="0" x-show="row.stock_batch_id" x-cloak :disabled="!row.stock_batch_id" :name="`items[${index}][selling_price]`" x-model="row.selling_price" title="Selling cost of this batch (changing it updates the batch selling price)" :style="sellingChanged(row) ? 'background:#fffbeb;border-color:#f59e0b' : ''">
+                                <td class="tk-cell" data-label="System qty"><input type="number" step="0.001" readonly tabindex="-1" :name="`items[${index}][system_quantity]`" :value="row.system_quantity"></td>
+                                <td class="tk-cell" data-label="Counted qty"><input type="number" step="0.001" min="0" :disabled="!row.stock_batch_id" :name="`items[${index}][actual_quantity]`" x-model="row.actual_quantity" placeholder="count"></td>
+                                <td data-label="Difference"><span x-show="adjDiff(row) !== null" class="tk-delta" :class="adjDiff(row) > 0 ? 'tk-delta-up' : (adjDiff(row) < 0 ? 'tk-delta-down' : 'tk-delta-flat')" x-text="signed(adjDiff(row))"></span> <small x-show="costOnly(row)" class="ak-muted">selling cost only</small></td>
+                                <td class="tk-cell" data-label="Selling cost">
+                                    <input type="number" step="0.01" min="0" x-show="row.stock_batch_id" x-cloak :disabled="!row.stock_batch_id" :name="`items[${index}][selling_price]`" x-model="row.selling_price" title="Selling cost of this batch (changing it updates the batch selling price)" :style="sellingChanged(row) ? 'background-color:rgba(255,149,0,.16) !important' : ''">
                                 </td>
-                                <td><span x-show="adjValue(row) !== null" class="ak-strong" x-text="signed(adjValue(row))"></span></td>
-                                <td><button type="button" class="ak-icon ak-icon-danger" x-show="rows.length > 1" @click="removeRow(index)" title="Remove" aria-label="Remove line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg></button></td>
+                                <td data-label="Value"><span x-show="adjValue(row) !== null" class="ak-strong" style="line-height:40px" x-text="signed(adjValue(row))"></span></td>
+                                <td class="tk-row-end"><button type="button" class="tk-remove" x-show="rows.length > 1" @click="removeRow(index)" title="Remove" aria-label="Remove line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg></button></td>
                             </tr>
                         </tbody>
                     </template>
                 </table>
             </div>
-            <div class="uf-body" style="padding-top:12px"><button type="button" class="tk-add" @click="addRow()" :disabled="!adj.supplier_id">＋ Add another line</button></div>
+            <div class="tk-add-wrap"><button type="button" class="tk-add" @click="addRow()" :disabled="!adj.supplier_id"><span aria-hidden="true">＋</span> Add another line</button></div>
         </section>
     @else
         <section class="uf-card" aria-labelledby="tk-products">
@@ -410,7 +410,7 @@
                 <span class="ak-pill" x-text="productCount() + ' selected'"></span>
             </header>
 
-            <div style="overflow-x:auto">
+            <div class="tk-grid-wrap">
                 <table class="tk-grid-table">
                     <thead>
                         <tr>
@@ -428,15 +428,15 @@
                     <template x-for="(row, index) in rows" :key="row.uid">
                         <tbody>
                             <tr>
-                                <td class="ak-muted" x-text="index + 1"></td>
-                                <td>
+                                <td class="tk-row-num" x-text="index + 1"></td>
+                                <td class="tk-wide" data-label="{{ $type === TicketType::ReactivateSku ? 'SKU' : 'Product' }}">
                                     <input type="hidden" :name="`items[${index}][product_id]`" :value="row.product_id">
                                     <select class="tk-product-select" x-init="initPicker($el, row)"></select>
                                 </td>
                                 @if ($type === TicketType::ReactivateSku)
-                                    <td>
+                                    <td class="tk-wide" data-label="New status">
                                         <input type="hidden" :name="`items[${index}][new_is_active]`" :value="row.new_is_active">
-                                        <p x-show="row.product_id && row.new_is_active === '0' && product(row) && product(row).active && product(row).stock > 0" x-cloak style="margin:0 0 6px; color:#b91c1c; font-size:12px">
+                                        <p x-show="row.product_id && row.new_is_active === '0' && product(row) && product(row).active && product(row).stock > 0" x-cloak class="tk-field-error" style="margin:0 0 8px">
                                             Cannot be made Inactive: <span x-text="fmt(product(row)?.stock)"></span> still in stock. The quantity must be zero first.
                                         </p>
                                         <div class="ak-seg" role="group" aria-label="New status">
@@ -446,7 +446,7 @@
                                     </td>
                                 @else
                                     <template x-for="f in fields" :key="f[0]">
-                                        <td class="tk-cell">
+                                        <td class="tk-cell" :data-label="f[1]">
                                             <input type="number" step="0.01" min="0" placeholder="unchanged" :disabled="!row.product_id" :name="`items[${index}][${f[0]}]`" x-model="row[f[0]]">
                                             <small x-show="row.product_id">
                                                 now <span x-text="fmt(current(row, f[0]))"></span>
@@ -455,7 +455,7 @@
                                             </small>
                                         </td>
                                     </template>
-                                    <td>
+                                    <td class="tk-wide" data-label="Selling price applies to">
                                         <input type="hidden" :name="`items[${index}][batch_scope]`" :value="row.batch_scope">
                                         <select class="tk-mini" :disabled="!row.product_id" @change="setScope(row, $event.target.value)" :value="row.batch_scope">
                                             <option value="all" :selected="row.batch_scope === 'all'">All batches</option>
@@ -464,9 +464,9 @@
                                         <small class="ak-muted" x-show="row.batch_scope === 'selected'" x-text="row.batch_ids.length + ' of ' + row.batches.length + ' chosen'"></small>
                                     </td>
                                 @endif
-                                <td>
-                                    <button type="button" class="ak-icon ak-icon-danger" x-show="rows.length > 1" @click="removeRow(index)" title="Remove" aria-label="Remove row">
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+                                <td class="tk-row-end">
+                                    <button type="button" class="tk-remove" x-show="rows.length > 1" @click="removeRow(index)" title="Remove" aria-label="Remove row">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
                                     </button>
                                 </td>
                             </tr>
@@ -494,7 +494,7 @@
                     </template>
                 </table>
             </div>
-            <div class="uf-body" style="padding-top:12px"><button type="button" class="tk-add" @click="addRow()">＋ Add another {{ $type === TicketType::ReactivateSku ? 'SKU' : 'product' }}</button></div>
+            <div class="tk-add-wrap"><button type="button" class="tk-add" @click="addRow()"><span aria-hidden="true">＋</span> Add another {{ $type === TicketType::ReactivateSku ? 'SKU' : 'product' }}</button></div>
         </section>
     @endif
 

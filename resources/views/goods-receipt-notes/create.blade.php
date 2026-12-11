@@ -1,4 +1,4 @@
-@php($grnLayout = $grnLayout ?? 'classic')
+@php $grnLayout = $grnLayout ?? 'classic'; @endphp
 <x-app-layout>
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -66,7 +66,7 @@
                                     class="select2 border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full">
                                     <option value="">Select Supplier</option>
                                     @foreach ($suppliers as $supplier)
-                                                                    <option value="{{ $supplier->id }}" {{ old('supplier_id') == $supplier->id ?
+                                                                    <option value="{{ $supplier->id }}" {{ old('supplier_id', $defaultSupplierId) == $supplier->id ?
                                         'selected' : '' }}>
                                                                         {{ $supplier->supplier_name }}
                                                                     </option>
@@ -80,7 +80,7 @@
                                     class="select2 border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full">
                                     <option value="">Select Warehouse</option>
                                     @foreach ($warehouses as $warehouse)
-                                                                    <option value="{{ $warehouse->id }}" {{ old('warehouse_id') == $warehouse->id ?
+                                                                    <option value="{{ $warehouse->id }}" {{ old('warehouse_id', $defaultWarehouseId) == $warehouse->id ?
                                         'selected' : '' }}>
                                                                         {{ $warehouse->warehouse_name }}
                                                                     </option>
@@ -639,6 +639,17 @@
             const defaultUomId = 24; // Piece UOM
             const defaultPurchaseUomId = 33; // Case UOM
 
+            @php
+                $invoiceHeaderDefaults = [
+                    'invoice_type' => (string) old('invoice_type', ''),
+                    'invoice_amount' => (string) old('invoice_amount', ''),
+                    'fmr_amount' => (string) old('fmr_amount', ''),
+                    'fmr_touched' => old('fmr_amount') !== null && old('fmr_amount') !== '',
+                    'invoice_withholding_tax' => (string) old('invoice_withholding_tax', ''),
+                    'invoice_other_charges' => (string) old('invoice_other_charges', ''),
+                    'invoice_net_payable' => (string) old('invoice_net_payable', ''),
+                ];
+            @endphp
             function grnForm(withholdingTaxRate = 0) {
                 return {
                     showPromoModal: false,
@@ -648,7 +659,10 @@
                     isUnileverPakistan: false,
                     isFmrAllowed: false,
                     isCartonMode: false,
-                    lineColumns: @json(optional($suppliers->firstWhere('id', (int) old('supplier_id')))->grn_columns ?? \App\Models\Supplier::resolveGrnLineColumns(null)),
+                    isInvoiceTotals: false,
+                    invoiceTypes: [],
+                    invoiceHeader: @js($invoiceHeaderDefaults),
+                    lineColumns: @json(optional($suppliers->firstWhere('id', (int) old('supplier_id', $defaultSupplierId)))->grn_columns ?? \App\Models\Supplier::resolveGrnLineColumns(null)),
 
                     items: oldItems.length > 0 ? oldItems.map(item => ({
                         product_id: item.product_id || '',
@@ -1219,6 +1233,8 @@
                                 grnFormData.isUnileverPakistan = supplier.supplier_name === 'Unilever Pakistan';
                                 grnFormData.isFmrAllowed = supplier.is_fmr_allowed === true || supplier.is_fmr_allowed === 1;
                                 grnFormData.isCartonMode = supplier.qty_entry_mode === 'carton';
+                                grnFormData.isInvoiceTotals = supplier.qty_entry_mode === 'invoice_totals';
+                                grnFormData.invoiceTypes = supplier.invoice_types || [];
                                 grnFormData.lineColumns = supplier.grn_columns || grnFormData.lineColumns;
 
                                 // Reset manually edited WHT flags when supplier changes
@@ -1237,9 +1253,10 @@
                     });
 
                     // If there's old supplier value, trigger product refresh
-                    @if(old('supplier_id'))
-                        refreshAllProductSelects();
-                    @endif
+                    // A supplier already chosen (old input, or the user's own supplier) sets the form up as if picked.
+                    if ($('#supplier_id').val()) {
+                        $('#supplier_id').trigger('change');
+                    }
                                                                                                        });
             }
 
@@ -1250,46 +1267,82 @@
 
     {{-- Import from Excel Modal --}}
     @can('goods-receipt-note-import')
-        <div x-data="{ show: false }" x-on:open-import-modal.window="show = true" x-on:keydown.escape.window="show = false"
+        @php
+            $importSuppliers = $suppliers->map(fn ($supplier) => [
+                'id' => $supplier->id,
+                'invoice_totals' => $supplier->qty_entry_mode === 'invoice_totals',
+                'invoice_types' => $supplier->invoice_types ?? [],
+            ])->values();
+        @endphp
+        <style>
+            .grn-import-glass input:not([type=file]):not([type=checkbox]), .grn-import-glass select { border-radius: 0.75rem; background-color: rgba(255, 255, 255, 0.85); border-color: rgba(15, 23, 42, 0.12); }
+            .grn-import-glass label { letter-spacing: -0.005em; }
+            @media (prefers-reduced-transparency: reduce) {
+                .grn-import-glass { background-color: #fff; backdrop-filter: none; }
+                .grn-import-scrim { backdrop-filter: none; background-color: rgba(15, 23, 42, 0.5); }
+            }
+        </style>
+        <div x-data="{
+                show: false,
+                suppliers: @js($importSuppliers),
+                supplierId: @js((string) old('supplier_id', $defaultSupplierId ?? '')),
+                invoiceType: @js((string) old('invoice_type', '')),
+                invoiceAmount: @js((string) old('invoice_amount', '')),
+                fmrAmount: @js((string) old('fmr_amount', '')),
+                fmrTouched: @js(old('fmr_amount') !== null && old('fmr_amount') !== ''),
+                withholdingTax: @js((string) old('invoice_withholding_tax', '')),
+                otherCharges: @js((string) old('invoice_other_charges', '')),
+                netPayable: @js((string) old('invoice_net_payable', '')),
+                templateBase: @js(route('goods-receipt-notes.import-template')),
+                get supplier() { return this.suppliers.find(s => String(s.id) === String(this.supplierId)) || null; },
+                get isInvoiceTotals() { return !!(this.supplier && this.supplier.invoice_totals); },
+                get invoiceTypes() { return this.supplier ? this.supplier.invoice_types : []; },
+                get fmrRate() { const type = this.invoiceTypes.find(t => t.code === this.invoiceType); return type ? parseFloat(type.fmr_rate) : null; },
+                get suggestedFmr() { const amount = parseFloat(this.invoiceAmount); return this.fmrRate !== null && amount > 0 ? (Math.round(amount * this.fmrRate) / 100).toFixed(2) : ''; },
+                refreshFmr() { if (!this.fmrTouched) { this.fmrAmount = this.suggestedFmr; } },
+                get templateUrl() { return this.templateBase + (this.supplierId ? '?supplier_id=' + this.supplierId : ''); },
+            }" x-on:open-import-modal.window="show = true" x-on:keydown.escape.window="show = false"
             x-show="show" x-cloak class="fixed inset-0 z-50" style="display: none;" aria-labelledby="import-modal-title"
             role="dialog" aria-modal="true">
 
-            {{-- Backdrop with blur --}}
-            <div x-show="show" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0"
-                x-transition:enter-end="opacity-100" x-transition:leave="ease-in duration-200"
+            {{-- Scrim: dims and blurs the page behind, so the popup is the one thing in focus --}}
+            <div x-show="show" x-transition:enter="transition-opacity duration-300 ease-out motion-reduce:duration-150" x-transition:enter-start="opacity-0"
+                x-transition:enter-end="opacity-100" x-transition:leave="transition-opacity duration-200 ease-in"
                 x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
-                class="fixed inset-0 bg-gray-900/40 backdrop-blur-sm transition-all" @click="show = false">
+                class="grn-import-scrim fixed inset-0 bg-slate-900/30 backdrop-blur-xl backdrop-saturate-150" @click="show = false">
             </div>
 
             {{-- Modal Panel --}}
             <div class="fixed inset-0 z-10 flex items-center justify-center overflow-y-auto p-4">
-                <div x-show="show" x-transition:enter="ease-out duration-300"
-                    x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+                <div x-show="show"
+                    x-transition:enter="transition duration-[400ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-opacity motion-reduce:duration-150"
+                    x-transition:enter-start="opacity-0 translate-y-6 sm:translate-y-2 sm:scale-[0.97] motion-reduce:translate-y-0 motion-reduce:scale-100"
                     x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
-                    x-transition:leave="ease-in duration-200"
+                    x-transition:leave="transition duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-opacity"
                     x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100"
-                    x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-                    class="relative transform overflow-hidden rounded-xl bg-white text-left shadow-2xl transition-all sm:w-full sm:max-w-lg"
+                    x-transition:leave-end="opacity-0 translate-y-6 sm:translate-y-2 sm:scale-[0.97] motion-reduce:translate-y-0 motion-reduce:scale-100"
+                    class="grn-import-glass relative w-full transform overflow-hidden rounded-3xl bg-white/75 text-left shadow-[0_24px_80px_rgba(15,23,42,0.28)] ring-1 ring-black/5 backdrop-blur-2xl backdrop-saturate-150 sm:max-w-5xl"
                     @click.outside="show = false">
 
-                    {{-- Header --}}
-                    <div class="bg-gradient-to-r from-green-600 to-green-700 px-6 py-4">
+                    {{-- Title bar --}}
+                    <div class="border-b border-black/5 px-6 pb-3 pt-5">
                         <div class="flex items-center justify-between">
                             <div class="flex items-center gap-3">
-                                <div class="flex size-10 items-center justify-center rounded-lg bg-white/20">
-                                    <svg class="size-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none"
+                                <div class="flex size-9 items-center justify-center rounded-xl bg-green-600/10 ring-1 ring-green-600/15">
+                                    <svg class="size-5 text-green-700" xmlns="http://www.w3.org/2000/svg" fill="none"
                                         viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                             d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                                     </svg>
                                 </div>
-                                <h3 class="text-lg font-semibold text-white" id="import-modal-title">
-                                    Import GRN Items from Excel
-                                </h3>
+                                <div>
+                                    <h3 class="text-lg font-semibold tracking-tight text-gray-900" id="import-modal-title">Import GRN Items from Excel</h3>
+                                    <p class="text-xs text-gray-500" x-show="isInvoiceTotals" x-cloak>Invoice totals · lines from the file, charges from the invoice</p>
+                                </div>
                             </div>
-                            <button type="button" @click="show = false"
-                                class="rounded-lg p-1 text-white/80 hover:bg-white/20 hover:text-white transition">
-                                <svg class="size-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
+                            <button type="button" @click="show = false" aria-label="Close"
+                                class="inline-flex size-9 items-center justify-center rounded-full bg-black/5 text-gray-600 transition-transform duration-100 hover:bg-black/10 active:scale-95">
+                                <svg class="size-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
                                     stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                         d="M6 18L18 6M6 6l12 12" />
@@ -1301,7 +1354,7 @@
                     <form method="POST" action="{{ route('goods-receipt-notes.import') }}" enctype="multipart/form-data">
                         @csrf
                         <input type="hidden" name="submitted_form" value="import">
-                        <div class="px-6 py-5 space-y-5">
+                        <div class="space-y-4 px-6 py-5">
                             @if($errors->has('import_file'))
                                 <div class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                                     <div class="flex items-center gap-2 font-semibold mb-2">
@@ -1320,14 +1373,14 @@
                                 </div>
                             @endif
 
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5">
                                 <div>
                                     <x-label for="import_supplier_id" value="Supplier *" />
-                                    <select id="import_supplier_id" name="supplier_id" required
+                                    <select id="import_supplier_id" name="supplier_id" required x-model="supplierId"
                                         class="border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full text-sm">
                                         <option value="">Select Supplier</option>
                                         @foreach ($suppliers as $supplier)
-                                            <option value="{{ $supplier->id }}" {{ old('supplier_id') == $supplier->id ? 'selected' : '' }}>
+                                            <option value="{{ $supplier->id }}" {{ old('supplier_id', $defaultSupplierId) == $supplier->id ? 'selected' : '' }}>
                                                 {{ $supplier->supplier_name }}
                                             </option>
                                         @endforeach
@@ -1340,7 +1393,7 @@
                                         class="border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full text-sm">
                                         <option value="">Select Warehouse</option>
                                         @foreach ($warehouses as $warehouse)
-                                            <option value="{{ $warehouse->id }}" {{ old('warehouse_id') == $warehouse->id ? 'selected' : '' }}>
+                                            <option value="{{ $warehouse->id }}" {{ old('warehouse_id', $defaultWarehouseId) == $warehouse->id ? 'selected' : '' }}>
                                                 {{ $warehouse->warehouse_name }}
                                             </option>
                                         @endforeach
@@ -1360,7 +1413,7 @@
                                         class="mt-1 block w-full text-sm" :value="old('supplier_invoice_date', date('Y-m-d'))" />
                                 </div>
 
-                                <div class="md:col-span-2">
+                                <div class="md:col-span-2 lg:col-span-1">
                                     <x-label for="import_supplier_invoice_number" value="Supplier Invoice Number" />
                                     <x-input id="import_supplier_invoice_number" name="supplier_invoice_number" type="text"
                                         class="mt-1 block w-full text-sm" :value="old('supplier_invoice_number')"
@@ -1377,39 +1430,87 @@
                                 </div>
                             </div>
 
+                            {{-- Invoice totals (Unilever): entered once here, split across the file's lines --}}
+                            <div x-show="isInvoiceTotals" x-cloak class="rounded-lg border border-purple-200 bg-purple-50/60 px-4 py-3">
+                                <p class="text-sm font-semibold text-purple-900">Invoice totals <span class="font-normal text-xs text-purple-800">· enter these once from the invoice; FMR, withholding tax and other charges are split across the lines by themselves</span></p>
+                                <div class="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+                                    <div>
+                                        <x-label for="import_invoice_type" value="Invoice Type *" />
+                                        <select id="import_invoice_type" name="invoice_type" x-model="invoiceType" @change="refreshFmr()" :disabled="!isInvoiceTotals" :required="isInvoiceTotals && invoiceTypes.length > 0"
+                                            class="border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full text-sm">
+                                            <option value="">Select type</option>
+                                            <template x-for="type in invoiceTypes" :key="type.code">
+                                                <option :value="type.code" :selected="type.code === invoiceType" x-text="type.code + ' (FMR ' + type.fmr_rate + '%)'"></option>
+                                            </template>
+                                        </select>
+                                        @error('invoice_type') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <x-label for="import_invoice_amount" value="Invoice Amount (GSV)" />
+                                        <input id="import_invoice_amount" name="invoice_amount" type="number" step="0.01" min="0" x-model="invoiceAmount" @input="refreshFmr()" :disabled="!isInvoiceTotals"
+                                            class="border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full text-sm text-right tabular-nums" placeholder="0.00">
+                                        @error('invoice_amount') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <label for="import_fmr_amount" class="block font-medium text-sm text-gray-700">FMR <span class="font-normal text-gray-500" x-show="fmrRate !== null" x-text="'auto · ' + fmrRate + '%'"></span></label>
+                                        <input id="import_fmr_amount" name="fmr_amount" type="number" step="0.01" min="0" x-model="fmrAmount" @input="fmrTouched = fmrAmount !== ''" :disabled="!isInvoiceTotals"
+                                            class="border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full text-sm text-right tabular-nums" placeholder="0.00">
+                                        @error('fmr_amount') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <x-label for="import_invoice_withholding_tax" value="Withholding Tax" />
+                                        <input id="import_invoice_withholding_tax" name="invoice_withholding_tax" type="number" step="0.01" min="0" x-model="withholdingTax" :disabled="!isInvoiceTotals"
+                                            class="border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full text-sm text-right tabular-nums" placeholder="0.00">
+                                        @error('invoice_withholding_tax') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <x-label for="import_invoice_other_charges" value="Other Charges" />
+                                        <input id="import_invoice_other_charges" name="invoice_other_charges" type="number" step="0.01" min="0" x-model="otherCharges" :disabled="!isInvoiceTotals"
+                                            class="border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full text-sm text-right tabular-nums" placeholder="0.00">
+                                        @error('invoice_other_charges') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <x-label for="import_invoice_net_payable" value="Net Payable *" title="The net payable printed on the invoice" />
+                                        <input id="import_invoice_net_payable" name="invoice_net_payable" type="number" step="0.01" min="0" x-model="netPayable" :disabled="!isInvoiceTotals" :required="isInvoiceTotals"
+                                            class="border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 rounded-md shadow-sm block mt-1 w-full text-sm text-right tabular-nums" placeholder="0.00">
+                                    </div>
+                                </div>
+                                @error('invoice_net_payable') <p class="mt-2 rounded-md bg-red-50 p-2 text-sm text-red-700">{{ $message }}</p> @enderror
+                            </div>
+
+                            <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-center">
                             {{-- File Upload --}}
                             <div
-                                class="rounded-lg border-2 border-dashed border-gray-300 p-4 text-center hover:border-green-400 transition-colors">
-                                <svg class="mx-auto size-8 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none"
-                                    viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                                        d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
-                                </svg>
+                                class="rounded-2xl border-2 border-dashed border-gray-300 p-3 text-center transition-colors hover:border-green-400">
                                 <input type="file" id="import_file" name="import_file" required accept=".xlsx,.xls,.csv"
                                     class="mt-2 block w-full text-sm text-gray-500 file:mr-4 file:rounded-full file:border-0 file:bg-green-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-green-700 hover:file:bg-green-100">
                                 <p class="mt-1 text-xs text-gray-500">Accepted: .xlsx, .xls, .csv (max 5MB)</p>
                             </div>
 
                             {{-- Template Download --}}
-                            <a href="{{ route('goods-receipt-notes.import-template') }}"
+                            <div class="space-y-2">
+                            <a href="{{ route('goods-receipt-notes.import-template') }}" :href="templateUrl"
                                 class="inline-flex items-center gap-1.5 rounded-md bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 transition">
                                 <svg class="size-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
                                     stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                         d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                                 </svg>
-                                Download Sample Template
+                                <span x-text="isInvoiceTotals ? 'Download Template (all products)' : 'Download Sample Template'">Download Sample Template</span>
                             </a>
+                            <p x-show="isInvoiceTotals" x-cloak class="text-xs text-gray-500">Fill Units, Net Value and Sales Tax for the delivered products; rows left empty are skipped. The conversion factor is checked against each product.</p>
+                            </div>
+                            </div>
                         </div>
 
                         {{-- Footer --}}
-                        <div class="flex justify-end gap-3 border-t border-gray-200 bg-gray-50 px-6 py-4">
+                        <div class="flex justify-end gap-2 border-t border-black/5 bg-white/40 px-6 py-3">
                             <button type="button" @click="show = false"
-                                class="inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 transition">
+                                class="inline-flex h-10 items-center rounded-xl bg-black/5 px-5 text-sm font-semibold text-gray-800 transition-transform duration-100 hover:bg-black/10 active:scale-[0.97]">
                                 Cancel
                             </button>
                             <button type="submit"
-                                class="inline-flex items-center gap-1.5 rounded-md border border-transparent bg-green-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-green-800 transition">
+                                class="inline-flex h-10 items-center gap-1.5 rounded-xl bg-green-600 px-5 text-sm font-semibold text-white shadow-sm transition-transform duration-100 hover:bg-green-700 active:scale-[0.97]">
                                 <svg class="size-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
                                     stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -1426,7 +1527,7 @@
         @push('scripts')
             <script>
                 // Auto-open import modal if there are import errors
-                @if($errors->has('import_file') || (old('submitted_form') === 'import' && $errors->has('supplier_invoice_number')))
+                @if($errors->has('import_file') || (old('submitted_form') === 'import' && $errors->hasAny(['supplier_invoice_number', 'invoice_type', 'invoice_amount', 'fmr_amount', 'invoice_withholding_tax', 'invoice_other_charges', 'invoice_net_payable'])))
                     document.addEventListener('DOMContentLoaded', function () {
                         window.dispatchEvent(new CustomEvent('open-import-modal'));
                     });

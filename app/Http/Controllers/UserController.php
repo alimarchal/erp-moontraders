@@ -6,6 +6,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\PermissionCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -109,6 +110,7 @@ class UserController extends Controller implements HasMiddleware
             'name' => 'required|string|max:255',
             'designation' => 'nullable|string|max:255',
             'supplier_id' => 'nullable|exists:suppliers,id',
+            'default_warehouse_id' => 'nullable|exists:warehouses,id',
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:8',
             'is_super_admin' => 'required|in:Yes,No',
@@ -130,6 +132,7 @@ class UserController extends Controller implements HasMiddleware
                 'name' => $request->name,
                 'designation' => $request->designation,
                 'supplier_id' => $request->supplier_id,
+                'default_warehouse_id' => $request->default_warehouse_id,
                 'email' => $request->email,
                 'password' => Hash::make($request->password),
                 'is_super_admin' => $isSuperAdmin,
@@ -206,6 +209,7 @@ class UserController extends Controller implements HasMiddleware
             'permissions' => $permissions,
             'catalog' => PermissionCatalog::build($permissions),
             'suppliers' => Supplier::where('disabled', false)->orderBy('supplier_name')->get(['id', 'supplier_name']),
+            'warehouses' => Warehouse::where('disabled', false)->orderBy('warehouse_name')->get(['id', 'warehouse_name']),
             'userRoles' => $isNew ? [] : $user->roles->pluck('id')->toArray(),
             'userPermissions' => $isNew ? [] : $user->permissions->pluck('id')->toArray(),
             'inheritedPermissions' => $isNew ? [] : $user->getPermissionsViaRoles()->pluck('id')->toArray(),
@@ -276,6 +280,7 @@ class UserController extends Controller implements HasMiddleware
             'name' => 'required|string|max:255',
             'designation' => 'nullable|string|max:255',
             'supplier_id' => 'nullable|exists:suppliers,id',
+            'default_warehouse_id' => 'nullable|exists:warehouses,id',
             'email' => 'required|email|unique:users,email,'.$user->id,
             'password' => 'nullable|string|min:8',
             'is_super_admin' => 'required|in:Yes,No',
@@ -296,6 +301,7 @@ class UserController extends Controller implements HasMiddleware
             'name' => $request->name,
             'designation' => $request->designation,
             'supplier_id' => $request->supplier_id,
+            'default_warehouse_id' => $request->default_warehouse_id,
             'email' => $request->email,
             'is_super_admin' => $isSuperAdmin,
             'is_active' => $request->is_active,

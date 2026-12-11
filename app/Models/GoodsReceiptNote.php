@@ -22,6 +22,13 @@ class GoodsReceiptNote extends Model
         'purchase_order_id',
         'supplier_invoice_number',
         'supplier_invoice_date',
+        'invoice_type',
+        'invoice_amount',
+        'fmr_rate',
+        'fmr_amount',
+        'invoice_withholding_tax',
+        'invoice_other_charges',
+        'invoice_net_payable',
         'total_quantity',
         'total_amount',
         'tax_amount',
@@ -42,6 +49,12 @@ class GoodsReceiptNote extends Model
     protected $casts = [
         'receipt_date' => 'date',
         'supplier_invoice_date' => 'date',
+        'invoice_amount' => 'decimal:2',
+        'fmr_rate' => 'decimal:3',
+        'fmr_amount' => 'decimal:2',
+        'invoice_withholding_tax' => 'decimal:2',
+        'invoice_other_charges' => 'decimal:2',
+        'invoice_net_payable' => 'decimal:2',
         'total_quantity' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'tax_amount' => 'decimal:2',
@@ -52,6 +65,14 @@ class GoodsReceiptNote extends Model
         'reversed_at' => 'datetime',
         'is_opening_stock' => 'boolean',
     ];
+
+    /**
+     * Entered as invoice totals: the supplier's net payable is recorded and the lines carry the split charges.
+     */
+    public function isInvoiceTotals(): bool
+    {
+        return $this->invoice_net_payable !== null;
+    }
 
     public function supplier(): BelongsTo
     {

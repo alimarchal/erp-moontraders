@@ -60,7 +60,10 @@ class StoreSupplierRequest extends FormRequest
             'is_internal_supplier' => ['boolean'],
             'is_fmr_allowed' => ['boolean'],
             'is_advance_tax_income' => ['boolean'],
-            'qty_entry_mode' => ['nullable', Rule::in(['pieces', 'carton'])],
+            'qty_entry_mode' => ['nullable', Rule::in(['pieces', 'carton', 'invoice_totals'])],
+            'grn_invoice_types' => ['nullable', 'array', 'max:10'],
+            'grn_invoice_types.*.code' => ['nullable', 'string', 'max:20'],
+            'grn_invoice_types.*.fmr_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'grn_line_columns' => ['nullable', 'array', 'max:'.count(Supplier::GRN_LINE_COLUMNS)],
             'grn_line_columns.*.key' => ['required', 'string', 'distinct', Rule::in(array_keys(Supplier::GRN_LINE_COLUMNS))],
             'disabled' => ['boolean'],
@@ -102,6 +105,11 @@ class StoreSupplierRequest extends FormRequest
                 fn (array $column) => ['key' => $column['key']],
                 Supplier::resolveGrnLineColumns(array_values($validated['grn_line_columns'])),
             );
+        }
+        if (array_key_exists('grn_invoice_types', $validated) || $validated['qty_entry_mode'] === 'invoice_totals') {
+            // Rows with no code or no rate are dropped; codes are kept upper-case and once each.
+            $types = Supplier::normalizeInvoiceTypes($validated['grn_invoice_types'] ?? []);
+            $validated['grn_invoice_types'] = $types === [] ? null : $types;
         }
         $validated['disabled'] = (bool) ($validated['disabled'] ?? false);
 

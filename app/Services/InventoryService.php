@@ -260,6 +260,13 @@ class InventoryService
             // entry landed a paisa out of balance.
             $actualInventoryValue = round((float) $grn->items->sum('total_cost'), 2);
             $invoiceValue = round($extendedValue - $totalDiscounts + $totalGst + $totalAdvanceTax + $totalExciseDuty, 2);
+
+            // An invoice-totals GRN (Unilever) records the supplier's net payable: the withholding tax and other
+            // charges split across its lines are on the supplier's invoice, so they are owed to the supplier too.
+            $chargesOwedToSupplier = $grn->isInvoiceTotals()
+                ? round((float) $grn->items->sum('other_charges') + (float) $grn->items->sum('withholding_tax'), 2)
+                : 0.0;
+            $invoiceValue = round($invoiceValue + $chargesOwedToSupplier, 2);
             $fmrAllowanceLiquid = round($fmrAllowanceLiquid, 2);
             $fmrAllowancePowder = round($fmrAllowancePowder, 2);
             $totalFmrAllowance = round($fmrAllowanceLiquid + $fmrAllowancePowder, 2);
@@ -335,7 +342,7 @@ class InventoryService
             // Other charges and withholding tax are in the stock's cost but not on the supplier's line, so they
             // land here by design. Anything beyond them and a paisa of rounding per line means the line costs do
             // not add up to the invoice: refuse the posting instead of hiding the gap in Round Off.
-            $explainedByCharges = round((float) $grn->items->sum('other_charges') + (float) $grn->items->sum('withholding_tax'), 2);
+            $explainedByCharges = round((float) $grn->items->sum('other_charges') + (float) $grn->items->sum('withholding_tax') - $chargesOwedToSupplier, 2);
             $unexplainedRoundOff = round($roundingDifference + $explainedByCharges, 2);
             $roundOffTolerance = max(1.0, round(0.01 * $grn->items->count(), 2));
 

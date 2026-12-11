@@ -173,6 +173,8 @@
             @endforeach
         </section>
 
+        @include('goods-receipt-notes.partials.show-invoice-totals')
+
         <section aria-labelledby="grn-checks-heading" class="rounded-2xl bg-white p-5 ring-1 ring-gray-200 {{ $cardShadow }}">
             <div class="flex flex-wrap items-center gap-2">
                 <h2 id="grn-checks-heading" class="text-base font-bold text-gray-900">{{ $isDraft ? 'Check before posting' : 'Checks on this GRN' }}</h2>

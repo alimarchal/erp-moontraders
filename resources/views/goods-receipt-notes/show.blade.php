@@ -187,6 +187,7 @@
         </div>
 
         <x-status-message class="no-print" />
+        <div class="my-3">@include('goods-receipt-notes.partials.show-invoice-totals')</div>
 
         {{-- KPI cards --}}
         <section class="ak-kpis" aria-label="GRN summary">

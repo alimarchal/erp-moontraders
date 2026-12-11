@@ -168,3 +168,26 @@ it('gives the GRN form each supplier\'s column order', function () {
         ->assertSeeInOrder(['Price &amp; discount', "colOrder('unit_price_per_case')", 'Taxes &amp; charges', "colOrder('sales_tax_value')", "colOrder('excise_duty')"], false)
         ->assertDontSee('colShown(', false);
 });
+
+it('saves the invoice-totals entry mode with its invoice types and FMR rates, dropping empty rows', function () {
+    $supplier = Supplier::factory()->create(['supplier_name' => 'Unilever Pakistan']);
+
+    $this->actingAs($this->admin)->put(route('suppliers.update', $supplier), [
+        'supplier_name' => 'Unilever Pakistan',
+        'qty_entry_mode' => 'invoice_totals',
+        'grn_invoice_types' => [
+            ['code' => 'upl', 'fmr_rate' => '0.8'],
+            ['code' => 'UPFL', 'fmr_rate' => '0.48'],
+            ['code' => '', 'fmr_rate' => ''],
+        ],
+    ])->assertRedirect(route('suppliers.index'));
+
+    $supplier->refresh();
+    expect($supplier->usesInvoiceTotals())->toBeTrue()
+        ->and($supplier->invoiceTypes())->toBe([['code' => 'UPL', 'fmr_rate' => 0.8], ['code' => 'UPFL', 'fmr_rate' => 0.48]]);
+
+    $this->actingAs($this->admin)->get(route('suppliers.edit', $supplier))
+        ->assertOk()
+        ->assertSee('Invoice totals: units, net value, sales tax (Unilever)')
+        ->assertSee('value="UPFL"', false);
+});

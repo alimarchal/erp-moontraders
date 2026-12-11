@@ -34,6 +34,10 @@
                 headerVersion: 0,
 
                 init() {
+                    if (this.isInvoiceTotals) {
+                        this.hydrateInvoiceLines();
+                    }
+
                     // Select2 changes don't reach Alpine, so the folded header summary listens itself.
                     const bump = () => this.headerVersion++;
                     if (window.jQuery) {
@@ -158,6 +162,9 @@
                 },
 
                 isBlankLine(item) {
+                    if (this.isInvoiceTotals) {
+                        return !item.product_id && !(parseFloat(item.units) > 0) && !(parseFloat(item.net_value) > 0);
+                    }
                     return !item.product_id && !(parseFloat(item.qty_in_stock_uom) > 0) && !(parseFloat(item.unit_price_per_case) > 0);
                 },
 
@@ -168,10 +175,17 @@
                     if (!item.product_id) {
                         return { level: 'error', text: 'Choose a product' };
                     }
-                    if (!(parseFloat(item.qty_in_stock_uom) > 0)) {
+                    if (this.isInvoiceTotals) {
+                        if (!(parseFloat(item.units) > 0)) {
+                            return { level: 'error', text: 'Enter the units' };
+                        }
+                        if (!(parseFloat(item.net_value) > 0)) {
+                            return { level: 'error', text: 'Enter the net value' };
+                        }
+                    } else if (!(parseFloat(item.qty_in_stock_uom) > 0)) {
                         return { level: 'error', text: this.isCartonMode ? 'Enter cartons or loose pieces' : 'Enter a quantity' };
                     }
-                    if (!(parseFloat(item.extended_value) > 0)) {
+                    if (!this.isInvoiceTotals && !(parseFloat(item.extended_value) > 0)) {
                         return { level: 'error', text: this.isCartonMode ? 'Enter the rate per TH' : 'Enter the price per case' };
                     }
                     const deductions = (parseFloat(item.discount_value) || 0) + (parseFloat(item.fmr_allowance) || 0);
@@ -241,6 +255,9 @@
                         return issue.text;
                     }
                     const pieces = this.formatNumber(item.qty_in_stock_uom);
+                    if (this.isInvoiceTotals) {
+                        return pieces + ' pcs · ' + this.formatNumber(item.qty_in_purchase_uom) + ' ctn · net ' + this.formatNumber(item.net_value);
+                    }
                     if (this.isCartonMode) {
                         return (item.entered_cartons || 0) + ' ctn' + (parseInt(item.entered_loose_pieces) ? ' + ' + item.entered_loose_pieces : '') + ' · ' + pieces + ' pcs';
                     }
@@ -351,6 +368,15 @@
                         return;
                     }
 
+                    if (this.isInvoiceTotals && this.invoiceMismatch) {
+                        event.preventDefault();
+                        document.getElementById('invoice_net_payable')?.focus();
+                        window.dispatchEvent(new CustomEvent('open-alert-modal', {
+                            detail: { title: 'Lines do not match the invoice', message: '<p>' + this.invoiceMismatchText() + '</p>' }
+                        }));
+                        return;
+                    }
+
                     if (trailing > 0) {
                         // Empty lines at the end are dropped rather than blocking the save; the form
                         // is sent once Alpine has taken their inputs off the page.
@@ -376,6 +402,139 @@
                     this.addItem();
                 },
             };
+
+            // Invoice totals (Unilever): lines are entered as units, net value and sales tax; the invoice's FMR,
+            // withholding tax and other charges are entered once and split across the lines to the paisa, the
+            // same way the server splits them (GrnInvoiceTotalsService), which rebuilds the lines on save.
+            const baseCalculateTaxes = base.calculateTaxes;
+            const baseCalculateFromPurchaseQty = base.calculateFromPurchaseQty;
+            const round2 = (value) => Math.round((parseFloat(value) || 0) * 100) / 100;
+
+            Object.defineProperties(extras, Object.getOwnPropertyDescriptors({
+                calculateTaxes(index) {
+                    if (this.isInvoiceTotals) {
+                        this.splitInvoiceTotals();
+                        return;
+                    }
+                    return baseCalculateTaxes.call(this, index);
+                },
+
+                calculateFromPurchaseQty(index) {
+                    if (this.isInvoiceTotals) {
+                        this.splitInvoiceTotals();
+                        return;
+                    }
+                    return baseCalculateFromPurchaseQty.call(this, index);
+                },
+
+                hydrateInvoiceLines() {
+                    this.items.forEach((item) => {
+                        if (item.units === undefined) {
+                            item.units = parseFloat(item.qty_in_stock_uom) || '';
+                        }
+                        if (item.net_value === undefined) {
+                            item.net_value = parseFloat(item.discounted_value_before_tax) || '';
+                        }
+                    });
+                },
+
+                /** Splits a total over weights to the paisa; the shares always add up to the total. */
+                allocatePaisa(total, weights) {
+                    const cents = Math.round((parseFloat(total) || 0) * 100);
+                    const clean = weights.map((weight) => Math.max(0, parseFloat(weight) || 0));
+                    const weightSum = clean.reduce((sum, weight) => sum + weight, 0);
+                    if (cents === 0 || weightSum <= 0) {
+                        return clean.map(() => 0);
+                    }
+                    const raw = clean.map((weight) => cents * weight / weightSum);
+                    const floored = raw.map((share) => Math.floor(share + 1e-9));
+                    let left = cents - floored.reduce((sum, share) => sum + share, 0);
+                    raw.map((share, index) => index)
+                        .sort((a, b) => (raw[b] - floored[b]) - (raw[a] - floored[a]) || a - b)
+                        .slice(0, left)
+                        .forEach((index) => floored[index]++);
+                    return floored.map((share) => share / 100);
+                },
+
+                get invoiceFmrRate() {
+                    const type = (this.invoiceTypes || []).find((entry) => entry.code === this.invoiceHeader.invoice_type);
+                    return type ? parseFloat(type.fmr_rate) : null;
+                },
+
+                refreshInvoiceFmr() {
+                    const amount = parseFloat(this.invoiceHeader.invoice_amount);
+                    if (!this.invoiceHeader.fmr_touched && this.invoiceFmrRate !== null && amount > 0) {
+                        this.invoiceHeader.fmr_amount = (Math.round(amount * this.invoiceFmrRate) / 100).toFixed(2);
+                    }
+                    this.splitInvoiceTotals();
+                },
+
+                onInvoiceFmrInput() {
+                    this.invoiceHeader.fmr_touched = this.invoiceHeader.fmr_amount !== '' && this.invoiceHeader.fmr_amount !== null;
+                    this.splitInvoiceTotals();
+                },
+
+                splitInvoiceTotals() {
+                    this.hydrateInvoiceLines();
+                    const nets = this.items.map((item) => round2(item.net_value));
+                    const taxes = this.items.map((item) => round2(item.sales_tax_value));
+                    const withTax = nets.map((net, index) => net + taxes[index]);
+                    const fmr = this.allocatePaisa(this.invoiceHeader.fmr_amount, nets);
+                    const withholding = this.allocatePaisa(this.invoiceHeader.invoice_withholding_tax, withTax);
+                    const other = this.allocatePaisa(this.invoiceHeader.invoice_other_charges, withTax);
+
+                    this.items.forEach((item, index) => {
+                        const product = this.productOf(item);
+                        const factor = parseFloat(product ? product.uom_conversion_factor : item.uom_conversion_factor) || 1;
+                        const units = round2(item.units);
+                        const cases = units / factor;
+                        const extended = round2(nets[index] + fmr[index]);
+                        const payable = round2(nets[index] + taxes[index] + other[index] + withholding[index]);
+
+                        Object.assign(item, {
+                            uom_conversion_factor: factor,
+                            qty_in_purchase_uom: round2(cases),
+                            qty_in_stock_uom: units,
+                            quantity_received: units,
+                            quantity_accepted: units,
+                            unit_price_per_case: cases > 0 ? parseFloat((extended / cases).toFixed(6)) : 0,
+                            extended_value: extended,
+                            discount_value: 0,
+                            fmr_allowance: fmr[index],
+                            discounted_value_before_tax: nets[index],
+                            excise_duty: 0,
+                            advance_income_tax: 0,
+                            other_charges: other[index],
+                            withholding_tax: withholding[index],
+                            total_value_with_taxes: payable,
+                            unit_cost: units > 0 ? parseFloat(((payable + fmr[index]) / units).toFixed(6)) : 0,
+                        });
+                        item.total_cost = parseFloat((item.quantity_accepted * item.unit_cost).toFixed(4));
+                    });
+                },
+
+                get invoiceLinesTotal() {
+                    return round2(this.sumOf('net_value') + this.sumOf('sales_tax_value')
+                        + round2(this.invoiceHeader.invoice_withholding_tax) + round2(this.invoiceHeader.invoice_other_charges));
+                },
+
+                get invoiceDifference() {
+                    return round2(this.invoiceLinesTotal - round2(this.invoiceHeader.invoice_net_payable));
+                },
+
+                get invoiceMismatch() {
+                    return !(parseFloat(this.invoiceHeader.invoice_net_payable) > 0) || Math.abs(this.invoiceDifference) > 1;
+                },
+
+                invoiceMismatchText() {
+                    if (!(parseFloat(this.invoiceHeader.invoice_net_payable) > 0)) {
+                        return 'Enter the net payable printed on the invoice.';
+                    }
+                    return 'Net value + sales tax + withholding tax + other charges come to ' + this.formatNumber(this.invoiceLinesTotal)
+                        + ', but the invoice says ' + this.formatNumber(this.invoiceHeader.invoice_net_payable)
+                        + ' (a difference of ' + this.formatNumber(Math.abs(this.invoiceDifference)) + ').';
+                },
+            }));
 
             Object.defineProperties(base, Object.getOwnPropertyDescriptors(extras));
 

@@ -1,4 +1,4 @@
-@php($grnLayout = $grnLayout ?? 'classic')
+@php $grnLayout = $grnLayout ?? 'classic'; @endphp
 <x-app-layout>
     <x-slot name="header">
         <h2 class="font-semibold text-xl text-gray-800 leading-tight inline-block">
@@ -614,6 +614,17 @@
             const defaultUomId = 24; // Piece UOM
             const defaultPurchaseUomId = 33; // Case UOM
 
+            @php
+                $invoiceHeaderDefaults = [
+                    'invoice_type' => (string) old('invoice_type', $grn->invoice_type ?? ''),
+                    'invoice_amount' => (string) old('invoice_amount', $grn->invoice_amount ?? ''),
+                    'fmr_amount' => (string) old('fmr_amount', $grn->fmr_amount ?? ''),
+                    'fmr_touched' => true,
+                    'invoice_withholding_tax' => (string) old('invoice_withholding_tax', $grn->invoice_withholding_tax ?? ''),
+                    'invoice_other_charges' => (string) old('invoice_other_charges', $grn->invoice_other_charges ?? ''),
+                    'invoice_net_payable' => (string) old('invoice_net_payable', $grn->invoice_net_payable ?? ''),
+                ];
+            @endphp
             function grnForm(withholdingTaxRate = 0) {
                 return {
                     showPromoModal: false,
@@ -623,6 +634,9 @@
                     isUnileverPakistan: {{ $grn->supplier->supplier_name === 'Unilever Pakistan' ? 'true' : 'false' }},
                     isFmrAllowed: {{ $grn->supplier->is_fmr_allowed ? 'true' : 'false' }},
                     isCartonMode: {{ $grn->supplier->usesCartonEntry() ? 'true' : 'false' }},
+                    isInvoiceTotals: {{ $grn->supplier->usesInvoiceTotals() ? 'true' : 'false' }},
+                    invoiceTypes: @js($grn->supplier->invoiceTypes()),
+                    invoiceHeader: @js($invoiceHeaderDefaults),
                     lineColumns: @json($grn->supplier->grnLineColumns()),
 
                     items: oldItems.length > 0 ? oldItems.map(item => ({
@@ -1195,6 +1209,8 @@
                                 grnFormData.isUnileverPakistan = supplier.supplier_name === 'Unilever Pakistan';
                                 grnFormData.isFmrAllowed = supplier.is_fmr_allowed === true || supplier.is_fmr_allowed === 1;
                                 grnFormData.isCartonMode = supplier.qty_entry_mode === 'carton';
+                                grnFormData.isInvoiceTotals = supplier.qty_entry_mode === 'invoice_totals';
+                                grnFormData.invoiceTypes = supplier.invoice_types || [];
                                 grnFormData.lineColumns = supplier.grn_columns || grnFormData.lineColumns;
 
                                 // Reset manually edited WHT flags when supplier changes

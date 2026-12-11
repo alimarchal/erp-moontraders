@@ -24,6 +24,7 @@
 
     <div class="mx-auto max-w-7xl space-y-5 px-3 py-6 sm:px-6 lg:px-8" x-data="{ find: '' }">
         <x-status-message class="print:hidden" />
+        <div class="my-3">@include('goods-receipt-notes.partials.show-invoice-totals')</div>
 
         <section aria-label="Summary" class="overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 to-slate-800 p-6 text-white shadow-[0_24px_48px_rgba(15,23,42,0.18)] sm:p-8">
             <div class="flex flex-wrap items-start gap-6">

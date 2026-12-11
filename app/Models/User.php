@@ -38,6 +38,7 @@ class User extends Authenticatable
         'name',
         'designation',
         'supplier_id',
+        'default_warehouse_id',
         'email',
         'password',
         'is_super_admin',
@@ -116,6 +117,14 @@ class User extends Authenticatable
     public function supplier(): BelongsTo
     {
         return $this->belongsTo(Supplier::class);
+    }
+
+    /**
+     * The warehouse picked for this user on new GRNs and GRN imports.
+     */
+    public function defaultWarehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class, 'default_warehouse_id');
     }
 
     public static function getAllowedFilters(): array

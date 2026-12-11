@@ -29,6 +29,7 @@ class Supplier extends Model
         'has_domestic_rate',
         'qty_entry_mode',
         'grn_line_columns',
+        'grn_invoice_types',
         'disabled',
         'default_currency_id',
         'default_bank_account_id',
@@ -57,6 +58,7 @@ class Supplier extends Model
         'ledger_opening_balance' => 'decimal:2',
         'ledger_opening_balance_date' => 'date',
         'grn_line_columns' => 'array',
+        'grn_invoice_types' => 'array',
     ];
 
     /**
@@ -89,6 +91,46 @@ class Supplier extends Model
     public function usesCartonEntry(): bool
     {
         return $this->qty_entry_mode === 'carton';
+    }
+
+    /**
+     * Lines are entered as the invoice prints them (units, net value, sales tax) and the invoice's FMR,
+     * withholding tax and other charges are entered once on the GRN and split across the lines.
+     */
+    public function usesInvoiceTotals(): bool
+    {
+        return $this->qty_entry_mode === 'invoice_totals';
+    }
+
+    /**
+     * The supplier's invoice types (e.g. UPL, UPFL), each with the FMR rate (%) its invoices carry.
+     *
+     * @return list<array{code: string, fmr_rate: float}>
+     */
+    public function invoiceTypes(): array
+    {
+        return self::normalizeInvoiceTypes($this->grn_invoice_types);
+    }
+
+    /**
+     * @param  mixed  $saved  The stored list or form input; anything unreadable is dropped.
+     * @return list<array{code: string, fmr_rate: float}>
+     */
+    public static function normalizeInvoiceTypes(mixed $saved): array
+    {
+        $types = [];
+
+        foreach (is_array($saved) ? $saved : [] as $entry) {
+            $code = strtoupper(trim((string) (is_array($entry) ? ($entry['code'] ?? '') : '')));
+
+            if ($code === '' || ! is_numeric($entry['fmr_rate'] ?? null) || in_array($code, array_column($types, 'code'), true)) {
+                continue;
+            }
+
+            $types[] = ['code' => $code, 'fmr_rate' => round((float) $entry['fmr_rate'], 3)];
+        }
+
+        return $types;
     }
 
     /**

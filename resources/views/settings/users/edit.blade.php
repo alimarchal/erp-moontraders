@@ -160,6 +160,17 @@
                                 <p class="ak-help">Link to one supplier to limit the user to that supplier's records.</p>
                                 @error('supplier_id') <p class="uf-error">{{ $message }}</p> @enderror
                             </div>
+                            <div class="uf-field">
+                                <label for="default_warehouse_id">Default warehouse</label>
+                                <select id="default_warehouse_id" name="default_warehouse_id">
+                                    <option value="">None</option>
+                                    @foreach ($warehouses as $warehouse)
+                                        <option value="{{ $warehouse->id }}" @selected((string) old('default_warehouse_id', $user->default_warehouse_id) === (string) $warehouse->id)>{{ $warehouse->warehouse_name }}</option>
+                                    @endforeach
+                                </select>
+                                <p class="ak-help">Picked for this user on new GRNs and GRN imports.</p>
+                                @error('default_warehouse_id') <p class="uf-error">{{ $message }}</p> @enderror
+                            </div>
                             <div class="uf-field" x-data="{ show: false }">
                                 <label for="password">{{ $isCreate ? 'Password' : 'New password' }} @if ($isCreate)<span class="uf-req">*</span>@endif</label>
                                 <div class="uf-pass">

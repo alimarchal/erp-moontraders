@@ -9,6 +9,9 @@
     $currencyOptions = $currencyOptions ?? collect();
     $accountOptions = $accountOptions ?? collect();
     $entryMode = old('qty_entry_mode', optional($supplier)->qty_entry_mode ?? 'pieces');
+    $invoiceTypes = \App\Models\Supplier::normalizeInvoiceTypes(old('grn_invoice_types', optional($supplier)->grn_invoice_types));
+    // Two empty rows to add more types.
+    $invoiceTypeRows = array_merge($invoiceTypes, [['code' => '', 'fmr_rate' => ''], ['code' => '', 'fmr_rate' => '']]);
     $salesTaxRate = number_format((float) (optional($supplier)->sales_tax ?? 18), 2);
     // The column order is set on Edit only: a new supplier starts with the default order.
     $grnColumns = $supplier
@@ -146,9 +149,26 @@
                     <select id="qty_entry_mode" name="qty_entry_mode">
                         <option value="pieces" @selected($entryMode === 'pieces')>Pieces (normal entry)</option>
                         <option value="carton" @selected($entryMode === 'carton')>Carton + loose pieces, rate per TH (PTC)</option>
+                        <option value="invoice_totals" @selected($entryMode === 'invoice_totals')>Invoice totals: units, net value, sales tax (Unilever)</option>
                     </select>
-                    <p class="sp-hint">Carton mode is only an input helper: stock is always kept in pieces, and old GRNs are not affected. Products need “Pieces per carton” and “Pouches per piece”.</p>
+                    <p class="sp-hint">Carton mode is only an input helper: stock is always kept in pieces, and old GRNs are not affected. Products need “Pieces per carton” and “Pouches per piece”. Invoice totals: each line is entered as the invoice prints it, and the invoice's FMR, withholding tax and other charges are entered once and split across the lines.</p>
                     @error('qty_entry_mode') <p class="sp-error">{{ $message }}</p> @enderror
+                </div>
+                <div class="sp-field">
+                    <label><span>Invoice types and FMR rate</span></label>
+                    <table class="sp-table" style="width:100%">
+                        <thead><tr><th style="text-align:left">Type</th><th style="text-align:right">FMR %</th></tr></thead>
+                        <tbody>
+                            @foreach ($invoiceTypeRows as $row => $type)
+                                <tr>
+                                    <td><input type="text" name="grn_invoice_types[{{ $row }}][code]" value="{{ $type['code'] }}" maxlength="20" placeholder="e.g. UPL" aria-label="Invoice type {{ $row + 1 }}" style="text-transform:uppercase"></td>
+                                    <td><input type="number" name="grn_invoice_types[{{ $row }}][fmr_rate]" value="{{ $type['fmr_rate'] }}" step="0.001" min="0" max="100" placeholder="0.80" aria-label="FMR rate of invoice type {{ $row + 1 }}" style="text-align:right"></td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                    <p class="sp-hint">Used with “Invoice totals”: the GRN asks for the invoice type, and FMR is filled in as the invoice amount × its rate (and can be typed over).</p>
+                    @error('grn_invoice_types') <p class="sp-error">{{ $message }}</p> @enderror
                 </div>
                 <div class="sp-field">
                     <label><span>Sales tax rate</span></label>

@@ -24,6 +24,7 @@
 
     <div class="mx-auto max-w-7xl space-y-5 px-3 py-6 sm:px-6 lg:px-8">
         <x-status-message class="print:hidden" />
+        <div class="my-3">@include('goods-receipt-notes.partials.show-invoice-totals')</div>
 
         <article class="relative mx-auto max-w-5xl overflow-hidden rounded-3xl bg-white shadow-[0_1px_2px_rgba(15,23,42,0.06),0_24px_48px_rgba(15,23,42,0.08)] ring-1 ring-gray-200 print:max-w-none print:rounded-none print:shadow-none print:ring-0">
             <span class="pointer-events-none absolute right-8 top-32 hidden -rotate-12 rounded-lg px-4 py-1.5 text-2xl font-black uppercase tracking-[0.2em] opacity-60 ring-4 sm:block {{ $stamp[$grn->status] ?? $stamp['draft'] }}" aria-hidden="true">{{ $grn->status }}</span>

@@ -24,8 +24,21 @@
 </div>
 
 <div class="{{ $sectionsGrid }}">
+    {{-- Invoice line (invoice-totals suppliers): what the invoice prints; FMR, WHT and other charges are split in --}}
+    <div class="{{ $sec }} col-span-full" x-show="isInvoiceTotals" x-cloak>
+        <h4 class="{{ $secTitle }}">Invoice line <span class="normal-case tracking-normal text-gray-600" x-text="formatNumber(item.qty_in_stock_uom) + ' pcs · ' + formatNumber(item.qty_in_purchase_uom) + ' ctn · factor ' + formatNumber(item.uom_conversion_factor)"></span></h4>
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div><label :for="`units_${index}`" class="{{ $lbl }}">Units (pcs) *</label><input :id="`units_${index}`" type="number" :name="`items[${index}][units]`" x-model="item.units" @input="splitInvoiceTotals()" :disabled="!isInvoiceTotals" step="1" min="0" placeholder="0" class="{{ $num }}"></div>
+            <div><label :for="`net_${index}`" class="{{ $lbl }}">Net value *</label><input :id="`net_${index}`" type="number" :name="`items[${index}][net_value]`" x-model="item.net_value" @input="splitInvoiceTotals()" :disabled="!isInvoiceTotals" step="0.01" min="0" placeholder="0.00" class="{{ $num }}"></div>
+            <div><label :for="`ist_${index}`" class="{{ $lbl }}">Sales tax</label><input :id="`ist_${index}`" type="number" x-model="item.sales_tax_value" @input="splitInvoiceTotals()" step="0.01" min="0" placeholder="0.00" class="{{ $num }}"></div>
+            <div><label class="{{ $lbl }}">FMR <span class="font-normal text-gray-500">auto</span></label><input type="text" :value="formatNumber(item.fmr_allowance)" readonly tabindex="-1" aria-label="FMR, split from the invoice" class="{{ $calc }}"></div>
+            <div><label class="{{ $lbl }}">Withholding tax <span class="font-normal text-gray-500">auto</span></label><input type="text" :value="formatNumber(item.withholding_tax)" readonly tabindex="-1" aria-label="Withholding tax, split from the invoice" class="{{ $calc }}"></div>
+            <div><label class="{{ $lbl }}">Other charges <span class="font-normal text-gray-500">auto</span></label><input type="text" :value="formatNumber(item.other_charges)" readonly tabindex="-1" aria-label="Other charges, split from the invoice" class="{{ $calc }}"></div>
+        </div>
+    </div>
+
     {{-- Quantity --}}
-    <div class="{{ $sec }}">
+    <div class="{{ $sec }}" x-show="!isInvoiceTotals">
         <h4 class="{{ $secTitle }}">Quantity <span class="normal-case tracking-normal text-gray-600" x-text="(isCartonMode ? formatNumber(item.entered_cartons || 0) + ' ctn' : formatNumber(item.qty_in_purchase_uom) + ' cases') + ' · ' + formatNumber(item.qty_in_stock_uom) + ' pcs'"></span></h4>
         <div class="mb-3 grid grid-cols-3 gap-2" x-show="isCartonMode">
             <div><label :for="`ctn_${index}`" class="{{ $lbl }}">Cartons</label><input :id="`ctn_${index}`" type="number" :name="`items[${index}][entered_cartons]`" x-model="item.entered_cartons" @input="calculateFromCarton(index)" step="0.001" min="0" placeholder="0" class="{{ $num }}"></div>
@@ -52,7 +65,7 @@
     </div>
 
     {{-- Price and discount: the boxes in the supplier's order (Settings → Suppliers → Edit). Layout only. --}}
-    <div class="{{ $sec }}">
+    <div class="{{ $sec }}" x-show="!isInvoiceTotals">
         <h4 class="{{ $secTitle }}">Price &amp; discount <span class="normal-case tracking-normal text-gray-600" x-text="formatNumber(item.discounted_value_before_tax)"></span></h4>
         <div class="grid grid-cols-2 gap-2" x-effect="arrangeAmountBoxes($el)">
             <div :style="{ order: colOrder('unit_price_per_case') }"><label :for="`up_${index}`" class="{{ $lbl }}">Price / case *</label><input :id="`up_${index}`" type="number" :name="`items[${index}][unit_price_per_case]`" x-model="item.unit_price_per_case" @input="calculateFromPurchaseQty(index)" :readonly="isCartonMode" :class="isCartonMode ? '{{ $calc }}' : '{{ $num }}'" step="0.0001" min="0" placeholder="0.00"></div>
@@ -64,7 +77,7 @@
     </div>
 
     {{-- Taxes and charges: the boxes in the supplier's order --}}
-    <div class="{{ $sec }}">
+    <div class="{{ $sec }}" x-show="!isInvoiceTotals">
         <h4 class="{{ $secTitle }}">Taxes &amp; charges <span class="normal-case tracking-normal text-gray-600" x-text="formatNumber((parseFloat(item.excise_duty) || 0) + (parseFloat(item.sales_tax_value) || 0) + (parseFloat(item.advance_income_tax) || 0) + (parseFloat(item.other_charges) || 0) + (parseFloat(item.withholding_tax) || 0))"></span></h4>
         <div class="grid grid-cols-2 gap-2" x-effect="arrangeAmountBoxes($el)">
             <div :style="{ order: colOrder('sales_tax_value') }"><label :for="`st_${index}`" class="{{ $lbl }}">Sales tax <span class="font-normal text-gray-500" x-text="isCartonMode ? 'enter' : 'auto · ' + supplierSalesTaxRate + '%'"></span></label><input :id="`st_${index}`" type="number" :name="`items[${index}][sales_tax_value]`" x-model="item.sales_tax_value" @input="onSalesTaxManualEdit(index)" step="0.0001" min="0" placeholder="0.00" class="{{ $num }}"></div>

@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\GoodsReceiptNoteInvoiceTotalsTemplateExport;
 use App\Exports\GoodsReceiptNoteTemplateExport;
 use App\Http\Requests\ImportGoodsReceiptNoteRequest;
 use App\Http\Requests\PostGoodsReceiptNoteRequest;
+use App\Imports\GoodsReceiptNoteInvoiceTotalsImport;
 use App\Imports\GoodsReceiptNoteItemsImport;
 use App\Models\AppSetting;
 use App\Models\GoodsReceiptNote;
@@ -18,8 +20,10 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\CartonConversionService;
 use App\Services\GrnCorrectionService;
+use App\Services\GrnInvoiceTotalsService;
 use App\Services\InventoryService;
 use Carbon\Carbon;
+use DomainException;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -28,6 +32,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException as RequestValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 use Maatwebsite\Excel\Validators\ValidationException;
@@ -165,6 +170,9 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
 
         return view('goods-receipt-notes.create', [
             'suppliers' => $suppliers,
+            // A supplier's own user starts on their supplier, and on their default warehouse.
+            'defaultSupplierId' => $suppliers->count() === 1 ? $suppliers->first()->id : null,
+            'defaultWarehouseId' => auth()->user()->default_warehouse_id,
             'warehouses' => Warehouse::where('disabled', false)->orderBy('warehouse_name')->get(['id', 'warehouse_name']),
             // Don't load all products - will be loaded via AJAX when supplier is selected
             'uoms' => Uom::where('enabled', true)->orderBy('uom_name')->get(['id', 'uom_name', 'symbol']),
@@ -250,6 +258,7 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
         $this->authorizeSupplierSelection($validated);
 
         $validated['items'] = $this->applyCartonEntry((int) $validated['supplier_id'], $validated['items']);
+        [$validated['items'], $invoiceTotals] = $this->applyInvoiceTotals($request, (int) $validated['supplier_id'], $validated['items']);
 
         $this->assertLineQuantitiesAddUp($validated['items']);
         $this->assertLineCostMatchesInvoice((int) $validated['supplier_id'], $validated['items']);
@@ -289,6 +298,7 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
                 'warehouse_id' => $validated['warehouse_id'],
                 'supplier_invoice_number' => $validated['supplier_invoice_number'] ?? null,
                 'supplier_invoice_date' => $validated['supplier_invoice_date'] ?? null,
+                ...$invoiceTotals,
                 'total_quantity' => $total_quantity,
                 'total_amount' => $total_amount,
                 'tax_amount' => $validated['tax_amount'] ?? 0,
@@ -511,6 +521,7 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
         $this->authorizeSupplierSelection($validated);
 
         $validated['items'] = $this->applyCartonEntry((int) $validated['supplier_id'], $validated['items']);
+        [$validated['items'], $invoiceTotals] = $this->applyInvoiceTotals($request, (int) $validated['supplier_id'], $validated['items']);
 
         $this->assertLineQuantitiesAddUp($validated['items']);
         $this->assertLineCostMatchesInvoice((int) $validated['supplier_id'], $validated['items']);
@@ -546,6 +557,7 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
                 'warehouse_id' => $validated['warehouse_id'],
                 'supplier_invoice_number' => $validated['supplier_invoice_number'] ?? null,
                 'supplier_invoice_date' => $validated['supplier_invoice_date'] ?? null,
+                ...$invoiceTotals,
                 'total_quantity' => $total_quantity,
                 'total_amount' => $total_amount,
                 'tax_amount' => $validated['tax_amount'] ?? 0,
@@ -721,7 +733,7 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
 
             try {
                 $result = $service->convert($product, $cartons, $loose, $rate);
-            } catch (\DomainException $e) {
+            } catch (DomainException $e) {
                 throw RequestValidationException::withMessages(["items.$index.entered_cartons" => $e->getMessage()]);
             }
 
@@ -754,6 +766,122 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
         }
 
         return $items;
+    }
+
+    /**
+     * An invoice-totals supplier's lines are rebuilt here from what was entered (units, net value, sales tax) and
+     * the invoice's FMR, withholding tax and other charges, split across the lines; the conversion factor is the
+     * product's. Every other supplier's lines pass through unchanged, with no invoice totals on the GRN.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array{0: array<int, array<string, mixed>>, 1: array<string, mixed>}
+     *
+     * @throws RequestValidationException
+     */
+    private function applyInvoiceTotals(Request $request, int $supplierId, array $items): array
+    {
+        $supplier = Supplier::find($supplierId);
+
+        if (! $supplier || ! $supplier->usesInvoiceTotals()) {
+            return [$items, self::NO_INVOICE_TOTALS];
+        }
+
+        $header = $this->invoiceTotalsHeader($request, $supplier);
+
+        $request->validate([
+            'items.*.units' => 'required|numeric|min:0.01',
+            'items.*.net_value' => 'required|numeric|min:0.01',
+            'items.*.sales_tax_value' => 'nullable|numeric|min:0',
+        ], [
+            'items.*.units.required' => 'Enter the units of every line.',
+            'items.*.net_value.required' => 'Enter the net value of every line.',
+        ]);
+
+        $factors = Product::withTrashed()->whereIn('id', collect($items)->pluck('product_id'))->pluck('uom_conversion_factor', 'id');
+
+        foreach ($items as $index => $item) {
+            $items[$index]['units'] = $request->input("items.{$index}.units");
+            $items[$index]['net_value'] = $request->input("items.{$index}.net_value");
+            $items[$index]['uom_conversion_factor'] = (float) ($factors[$item['product_id']] ?? 1);
+        }
+
+        return [$this->buildInvoiceTotalsLines($items, $header), $header];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lines
+     * @param  array<string, mixed>  $header
+     * @return list<array<string, mixed>>
+     *
+     * @throws RequestValidationException
+     */
+    private function buildInvoiceTotalsLines(array $lines, array $header): array
+    {
+        try {
+            return app(GrnInvoiceTotalsService::class)->buildLines($lines, [
+                'fmr_amount' => $header['fmr_amount'],
+                'withholding_tax' => $header['invoice_withholding_tax'],
+                'other_charges' => $header['invoice_other_charges'],
+                'net_payable' => $header['invoice_net_payable'],
+            ]);
+        } catch (DomainException $e) {
+            throw RequestValidationException::withMessages(['invoice_net_payable' => $e->getMessage()]);
+        }
+    }
+
+    /** The invoice-totals fields of a GRN whose supplier is not entered in invoice totals. */
+    private const NO_INVOICE_TOTALS = [
+        'invoice_type' => null,
+        'invoice_amount' => null,
+        'fmr_rate' => null,
+        'fmr_amount' => null,
+        'invoice_withholding_tax' => null,
+        'invoice_other_charges' => null,
+        'invoice_net_payable' => null,
+    ];
+
+    /**
+     * The invoice's totals as entered for an invoice-totals supplier. The FMR left empty is the invoice amount at
+     * the invoice type's FMR rate.
+     *
+     * @return array{invoice_type: ?string, invoice_amount: ?float, fmr_rate: ?float, fmr_amount: float, invoice_withholding_tax: float, invoice_other_charges: float, invoice_net_payable: float}
+     *
+     * @throws RequestValidationException
+     */
+    private function invoiceTotalsHeader(Request $request, Supplier $supplier): array
+    {
+        $types = $supplier->invoiceTypes();
+        $codes = array_column($types, 'code');
+
+        $data = $request->validate([
+            'invoice_type' => [$codes === [] ? 'nullable' : 'required', Rule::in($codes)],
+            'invoice_amount' => 'nullable|numeric|min:0',
+            'fmr_amount' => 'nullable|numeric|min:0',
+            'invoice_withholding_tax' => 'nullable|numeric|min:0',
+            'invoice_other_charges' => 'nullable|numeric|min:0',
+            'invoice_net_payable' => 'required|numeric|min:0.01',
+        ], [
+            'invoice_type.required' => 'Choose the invoice type ('.implode(' / ', $codes).').',
+            'invoice_net_payable.required' => 'Enter the net payable printed on the invoice.',
+        ]);
+
+        $type = collect($types)->firstWhere('code', $data['invoice_type'] ?? null);
+        $rate = $type['fmr_rate'] ?? null;
+        $amount = isset($data['invoice_amount']) ? round((float) $data['invoice_amount'], 2) : null;
+
+        $fmr = isset($data['fmr_amount'])
+            ? round((float) $data['fmr_amount'], 2)
+            : ($rate !== null && $amount !== null ? GrnInvoiceTotalsService::fmrFor($amount, (float) $rate) : 0.0);
+
+        return [
+            'invoice_type' => $type['code'] ?? null,
+            'invoice_amount' => $amount,
+            'fmr_rate' => $rate,
+            'fmr_amount' => $fmr,
+            'invoice_withholding_tax' => round((float) ($data['invoice_withholding_tax'] ?? 0), 2),
+            'invoice_other_charges' => round((float) ($data['invoice_other_charges'] ?? 0), 2),
+            'invoice_net_payable' => round((float) $data['invoice_net_payable'], 2),
+        ];
     }
 
     private function generateGRNNumber(): string
@@ -798,8 +926,17 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
     /**
      * Download sample Excel template for GRN import
      */
-    public function downloadImportTemplate()
+    public function downloadImportTemplate(Request $request)
     {
+        $userSupplierId = $this->getUserSupplierScope();
+        $supplier = Supplier::find($request->integer('supplier_id') ?: $userSupplierId);
+
+        if ($supplier && $supplier->usesInvoiceTotals() && (! $userSupplierId || $supplier->id === $userSupplierId)) {
+            $fileName = 'grn_import_template_'.str($supplier->short_name ?: $supplier->supplier_name)->slug('_').'.xlsx';
+
+            return Excel::download(new GoodsReceiptNoteInvoiceTotalsTemplateExport($supplier->id), $fileName);
+        }
+
         return Excel::download(new GoodsReceiptNoteTemplateExport, 'grn_import_template.xlsx');
     }
 
@@ -824,7 +961,17 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
             // Checked under a lock on the supplier, so two saves of the same invoice cannot both pass.
             $this->assertSupplierInvoiceIsNew($request, $validated);
 
-            $import = new GoodsReceiptNoteItemsImport($validated['supplier_id'], $withholdingTaxRate);
+            $supplier = Supplier::findOrFail($validated['supplier_id']);
+            $invoiceTotals = self::NO_INVOICE_TOTALS;
+
+            if ($supplier->usesInvoiceTotals()) {
+                // The invoice's totals are entered on the import screen; the file holds only the lines.
+                $invoiceTotals = $this->invoiceTotalsHeader($request, $supplier);
+                $import = new GoodsReceiptNoteInvoiceTotalsImport($supplier->id);
+            } else {
+                $import = new GoodsReceiptNoteItemsImport($validated['supplier_id'], $withholdingTaxRate);
+            }
+
             Excel::import($import, $request->file('import_file'));
 
             if ($import->hasErrors()) {
@@ -835,7 +982,9 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
                     ->withErrors(['import_file' => array_values($import->getRowErrors())]);
             }
 
-            $processedItems = $import->getProcessedItems();
+            $processedItems = $supplier->usesInvoiceTotals()
+                ? ($import->getLines() === [] ? [] : $this->buildInvoiceTotalsLines($import->getLines(), $invoiceTotals))
+                : $import->getProcessedItems();
 
             if (empty($processedItems)) {
                 DB::rollBack();
@@ -867,6 +1016,7 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
                 'warehouse_id' => $validated['warehouse_id'],
                 'supplier_invoice_number' => $validated['supplier_invoice_number'] ?? null,
                 'supplier_invoice_date' => $validated['supplier_invoice_date'] ?? null,
+                ...$invoiceTotals,
                 'total_quantity' => $totalQuantity,
                 'total_amount' => $totalAmount,
                 'tax_amount' => 0,
@@ -1290,8 +1440,11 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
             ->when($userSupplierId, fn ($query) => $query->where('id', $userSupplierId))
             ->where('disabled', false)
             ->orderBy('supplier_name')
-            ->get(['id', 'supplier_name', 'sales_tax', 'is_fmr_allowed', 'qty_entry_mode', 'grn_line_columns'])
-            ->each(fn (Supplier $supplier) => $supplier->setAttribute('grn_columns', $supplier->grnLineColumns())->makeHidden('grn_line_columns'));
+            ->get(['id', 'supplier_name', 'sales_tax', 'is_fmr_allowed', 'qty_entry_mode', 'grn_line_columns', 'grn_invoice_types'])
+            ->each(fn (Supplier $supplier) => $supplier
+                ->setAttribute('grn_columns', $supplier->grnLineColumns())
+                ->setAttribute('invoice_types', $supplier->invoiceTypes())
+                ->makeHidden(['grn_line_columns', 'grn_invoice_types']));
     }
 
     private function resolveActiveWithholdingTaxRate(): float

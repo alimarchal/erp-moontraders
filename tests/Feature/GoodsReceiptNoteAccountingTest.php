@@ -21,9 +21,11 @@ use App\Models\Uom;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\CartonConversionService;
+use App\Services\GrnInvoiceTotalsService;
 use App\Services\InventoryService;
 use App\Services\LedgerRegisterService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 
@@ -1363,4 +1365,42 @@ it('posts a carton-mode GRN with one correct inventory ledger entry per line and
     }
 
     expect(InventoryLedgerEntry::where('goods_receipt_note_id', $grn->id)->count())->toBe(2);
+});
+
+it('credits an invoice-totals GRN to the supplier at the invoice net payable, withholding tax and other charges included', function () {
+    $lines = app(GrnInvoiceTotalsService::class)->buildLines([
+        ['product_id' => $this->product->id, 'units' => 100, 'net_value' => 10000, 'sales_tax_value' => 1800, 'uom_conversion_factor' => 1],
+    ], ['fmr_amount' => 48, 'withholding_tax' => 11.80, 'other_charges' => 5, 'net_payable' => 11816.80]);
+
+    $grn = GoodsReceiptNote::factory()->create([
+        'supplier_id' => $this->supplier->id,
+        'warehouse_id' => $this->warehouse->id,
+        'status' => 'draft',
+        'receipt_date' => now(),
+        'invoice_type' => 'UPFL',
+        'fmr_amount' => 48,
+        'invoice_withholding_tax' => 11.80,
+        'invoice_other_charges' => 5,
+        'invoice_net_payable' => 11816.80,
+    ]);
+
+    $line = $lines[0];
+    $grn->items()->create([
+        'line_no' => 1,
+        'product_id' => $this->product->id,
+        'stock_uom_id' => $this->uom->id,
+        'purchase_uom_id' => $this->uom->id,
+        'total_cost' => round($line['quantity_accepted'] * $line['unit_cost'], 4),
+        ...Arr::only($line, ['qty_in_purchase_uom', 'uom_conversion_factor', 'qty_in_stock_uom', 'unit_price_per_case', 'extended_value', 'discount_value', 'fmr_allowance', 'discounted_value_before_tax', 'sales_tax_value', 'other_charges', 'withholding_tax', 'total_value_with_taxes', 'quantity_received', 'quantity_accepted', 'unit_cost']),
+    ]);
+
+    expect(app(InventoryService::class)->postGrnToInventory($grn->fresh())['success'])->toBeTrue();
+
+    $details = JournalEntry::find($grn->fresh()->journal_entry_id)->details;
+
+    // Stock: value with taxes and charges, before FMR = 10,000 + 48 + 1,800 + 11.80 + 5.
+    expect((float) $details->firstWhere('chart_of_account_id', $this->inventoryAccount->id)->debit)->toBe(11864.80)
+        ->and((float) $details->firstWhere('chart_of_account_id', $this->fmrAllowanceAccount->id)->credit)->toBe(48.00)
+        ->and((float) $details->firstWhere('chart_of_account_id', $this->receivedNotBilledAccount->id)->credit)->toBe(11816.80)
+        ->and($details->firstWhere('chart_of_account_id', $this->roundOffAccount->id))->toBeNull();
 });

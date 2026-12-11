@@ -37,6 +37,7 @@
 
     <div class="mx-auto max-w-7xl px-3 py-5 sm:px-6 lg:px-8">
         <x-status-message class="mb-3 print:hidden" />
+        <div class="my-3">@include('goods-receipt-notes.partials.show-invoice-totals')</div>
 
         <section class="rounded-t-xl border border-gray-300 bg-white">
             <div class="flex flex-wrap items-start gap-6 px-5 py-4">

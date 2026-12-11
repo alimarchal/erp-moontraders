@@ -199,14 +199,14 @@ it('rebuilds manually entered invoice-totals lines on the server from units, net
         ->and((float) $cube->unit_cost)->toBeGreaterThan(65.0);
 });
 
-it('gives an invoice-totals supplier a template of all its products with their conversion factors', function () {
+it('gives an invoice-totals supplier a template of all its products, in the order they were imported, with their conversion factors', function () {
     $response = $this->get(route('goods-receipt-notes.import-template', ['supplier_id' => $this->supplier->id]));
 
     $response->assertOk();
     $sheet = IOFactory::load($response->baseResponse->getFile()->getPathname())->getActiveSheet()->toArray();
 
     expect($sheet[0])->toContain('Units', 'Net Value', 'Sales Tax Value', 'Conversion Factor')
-        ->and(array_column(array_slice($sheet, 1), 0))->toContain('KNORR SOUP 72X51G', 'KNORR CUBE 288X18G');
+        ->and(array_column(array_slice($sheet, 1), 0))->toBe(['KNORR SOUP 72X51G', 'KNORR CUBE 288X18G']);
 });
 
 it('starts a supplier user on their supplier and default warehouse', function () {

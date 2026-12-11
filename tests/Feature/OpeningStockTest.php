@@ -14,6 +14,7 @@ use App\Models\Uom;
 use App\Models\User;
 use App\Models\Warehouse;
 use Illuminate\Http\UploadedFile;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Spatie\Permission\Models\Permission;
@@ -153,6 +154,15 @@ it('downloads template with pre-filled SKUs for supplier', function () {
 
     $response->assertOk();
     $response->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+});
+
+it('lists the template SKUs in the order they were imported, not by name', function () {
+    Product::factory()->create(['product_code' => 'AAA-LAST', 'product_name' => 'Aaa Added Last', 'supplier_id' => $this->supplier->id, 'is_active' => true]);
+
+    $response = $this->get(route('opening-stock.template', $this->supplier));
+
+    $sheet = IOFactory::load($response->baseResponse->getFile()->getPathname())->getActiveSheet()->toArray();
+    expect(array_column(array_slice($sheet, 1), 0))->toBe(['SKU-001', 'SKU-002', 'AAA-LAST']);
 });
 
 it('imports valid excel and creates draft GRN with correct inventory', function () {

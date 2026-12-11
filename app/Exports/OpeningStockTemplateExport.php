@@ -30,7 +30,8 @@ class OpeningStockTemplateExport implements FromArray, WithHeadings
     {
         return Product::where('supplier_id', $this->supplierId)
             ->where('is_active', true)
-            ->orderBy('product_name')
+            // In the order the SKUs were imported, so the sheet follows the supplier's own list.
+            ->orderBy('id')
             ->pluck('product_code')
             ->map(fn (string $code) => [$code, null, null, null])
             ->toArray();

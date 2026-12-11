@@ -10,13 +10,14 @@
             </div>
             <div class="ak-head-actions">
                 <a href="{{ route('tickets.help') }}" target="_blank" rel="noopener" class="ak-btn ak-btn-outline">Help · مدد</a>
-                <a href="{{ route('tickets.show', $ticket) }}" class="ak-btn ak-btn-outline"><span aria-hidden="true">←</span> Back to ticket</a>
+                <a href="{{ route('tickets.show', $ticket) }}" class="ak-btn ak-btn-outline"><span aria-hidden="true">‹</span> Back to ticket</a>
             </div>
         </div>
     </x-slot>
 
     @include('settings.partials.ui-style')
     @include('tickets.partials.style')
+    @include('tickets.partials.apple')
 
     <div class="ak-page">
         @include('tickets.partials.flash')

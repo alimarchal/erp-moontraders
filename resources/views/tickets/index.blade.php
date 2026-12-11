@@ -101,6 +101,7 @@
     <x-apple-skin />
     <x-register-apple-style />
     <x-apple-fields-style />
+    @include('tickets.partials.apple')
     <style>
         /* Apple look for the filter menu, same as Goods Issues: filled fields, Select2 like the rest, pill buttons */
         html.apl-on .tk-filters { border: 0 !important; border-radius: 20px !important; box-shadow: 0 0 0 1px rgba(0,0,0,.035), 0 2px 6px rgba(0,0,0,.04), 0 10px 28px -6px rgba(0,0,0,.08) !important; }
@@ -257,9 +258,9 @@
             .tk-table td[data-label="Details"] .tk-det-table td:first-child { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
             .tk-table td[data-label="Details"] .tk-det-table td.ak-num { text-align: right; }
             .tk-table td[data-label="Details"] .tk-det-table tbody { display: table-row-group; }
-            .tk-table td[data-label="Ticket"], .tk-table td[data-label="Title · company"], .tk-table td[data-label="Raised by"], .tk-table td[data-label="Status"] { display: grid !important; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-items: start; align-content: start; }
-            .tk-table td[data-label="Ticket"]::before, .tk-table td[data-label="Title · type"]::before, .tk-table td[data-label="Raised by"]::before, .tk-table td[data-label="Status"]::before { grid-row: 1; }
-            .tk-table td[data-label="Ticket"] > *, .tk-table td[data-label="Title · type"] > *, .tk-table td[data-label="Raised by"] > *, .tk-table td[data-label="Status"] > * { grid-column: 2; justify-self: end; text-align: right; }
+            .tk-table td[data-label="Ticket"], .tk-table td[data-label="Title"], .tk-table td[data-label="Raised by"], .tk-table td[data-label="Status"] { display: grid !important; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-items: start; align-content: start; }
+            .tk-table td[data-label="Ticket"]::before, .tk-table td[data-label="Title"]::before, .tk-table td[data-label="Raised by"]::before, .tk-table td[data-label="Status"]::before { grid-row: 1; }
+            .tk-table td[data-label="Ticket"] > *, .tk-table td[data-label="Title"] > *, .tk-table td[data-label="Raised by"] > *, .tk-table td[data-label="Status"] > * { grid-column: 2; justify-self: end; text-align: right; }
             .tk-table td.ak-num { display: flex !important; justify-content: space-between !important; align-items: center; }
             .tk-table td.ak-sticky-end { display: flex !important; justify-content: flex-end !important; }
         }
@@ -496,7 +497,7 @@
                                                 x-data @click="if (! ($event.metaKey || $event.ctrlKey || $event.shiftKey)) { $event.preventDefault(); $dispatch('tk-peek', @js($peek)) }">{{ $shortNumber($ticket->ticket_number) }}</a>
                                             <div><span class="tk-type-pill" title="{{ $ticket->type->label() }}">{{ $ticket->type->shortLabel() }}</span></div>
                                         </td>
-                                        <td class="tk-desc" data-label="Title · type">
+                                        <td class="tk-desc" data-label="Title">
                                             <span class="ak-strong">{{ $ticket->title }}</span>
                                             <div class="ak-muted" title="{{ $ticket->supplier->supplier_name ?? 'No company' }}">{{ $ticket->supplier->supplier_name ?? 'No company' }}</div>
                                             @if (filled($ticket->description))
@@ -597,15 +598,15 @@
 
         {{-- Delete confirmation --}}
         <div class="uf-modal" x-show="confirm.open" x-cloak style="display:none" @keydown.escape.window="confirm.open = false" role="dialog" aria-modal="true" aria-labelledby="tk-confirm-title">
-            <div class="uf-modal-bg" x-show="confirm.open" x-transition.opacity @click="confirm.open = false"></div>
-            <div class="uf-modal-box" x-show="confirm.open" x-transition>
+            <div class="uf-modal-bg" x-show="confirm.open" x-transition:enter="tk-fade-enter" x-transition:enter-start="tk-fade-from" x-transition:leave="tk-fade-leave" x-transition:leave-end="tk-fade-from" @click="confirm.open = false"></div>
+            <div class="uf-modal-box" x-show="confirm.open" x-transition:enter="tk-sheet-enter" x-transition:enter-start="tk-sheet-from" x-transition:leave="tk-sheet-leave" x-transition:leave-end="tk-sheet-from">
                 <div class="uf-modal-body">
                     <span class="uf-modal-icon ak-pill-red" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.01" /></svg>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.35 9m-4.78 0L9.26 9m9.97-3.21c.34.05.68.11 1.02.17m-1.02-.17L18.16 19.67A2.25 2.25 0 0 1 15.92 21.75H8.08a2.25 2.25 0 0 1-2.24-2.08L4.77 5.79m14.46 0a48.1 48.1 0 0 0-3.48-.4m-12 .57c.34-.06.68-.12 1.02-.17m0 0a48.1 48.1 0 0 1 3.48-.4m7.5 0v-.92c0-1.18-.91-2.16-2.09-2.2a51.96 51.96 0 0 0-3.32 0c-1.18.04-2.09 1.02-2.09 2.2v.92m7.5 0a48.67 48.67 0 0 0-7.5 0" /></svg>
                     </span>
                     <div>
                         <h3 id="tk-confirm-title">Delete ticket <span x-text="confirm.number"></span>?</h3>
-                        <p style="margin:8px 0 0; font-size:14px; color:#334155">The ticket and its history are removed. Nothing in the system was changed by it. This cannot be undone.</p>
+                        <p>The ticket and its history are removed. Nothing in the system was changed by it. This cannot be undone.</p>
                     </div>
                 </div>
                 <form method="POST" :action="confirm.url" class="uf-modal-foot" @submit="if (deleting) { $event.preventDefault(); return; } deleting = true">

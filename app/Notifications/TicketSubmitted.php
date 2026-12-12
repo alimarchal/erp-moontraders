@@ -78,6 +78,12 @@ class TicketSubmitted extends Notification
             })->all(),
             TicketType::StockAdjustment => $ticket->items->flatMap(fn (TicketItem $item) => $this->adjustmentLines($item))->all(),
             TicketType::LedgerEntry, TicketType::ClaimEntry, TicketType::NewCustomer => $ticket->items->flatMap(fn (TicketItem $item) => $this->entryLines($ticket->type, $item))->all(),
+            TicketType::BalanceTransfer => $ticket->items->map(fn (TicketItem $item) => sprintf(
+                '• Move **%s** of shop **%s** from %s to %s — reason: %s (balance when raised %s). Approving moves it.',
+                ! empty($item->payload['full']) ? 'the full balance' : $this->money($item->payload['amount'] ?? null),
+                $item->payload['customer_name'] ?? '—', $item->payload['from_employee_name'] ?? '—', $item->payload['to_employee_name'] ?? '—',
+                $item->payload['reason'] ?? '', $this->money($item->payload['balance_at_submit'] ?? null)
+            ))->all(),
         };
     }
 

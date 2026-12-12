@@ -6,6 +6,7 @@ use App\Enums\TicketStatus;
 use App\Enums\TicketType;
 use App\Http\Requests\TicketRequest;
 use App\Models\Category;
+use App\Models\Employee;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\Ticket;
@@ -13,6 +14,7 @@ use App\Models\TicketItem;
 use App\Models\Uom;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\CustomerBalanceTransferService;
 use App\Services\ProductPricingService;
 use App\Services\TicketEntryForms;
 use App\Services\TicketService;
@@ -38,7 +40,7 @@ class TicketController extends Controller implements HasMiddleware
     {
         return [
             new Middleware('can:ticket-list', only: ['index', 'show', 'help', 'checkCustomerCode']),
-            new Middleware('can:ticket-create', only: ['create', 'store', 'batches', 'adjustmentBatches']),
+            new Middleware('can:ticket-create', only: ['create', 'store', 'batches', 'adjustmentBatches', 'transferShops', 'transferBalance']),
             new Middleware('can:ticket-edit', only: ['edit', 'update']),
             new Middleware('can:ticket-delete', only: ['destroy']),
             new Middleware('can:ticket-approve', only: ['approve', 'reject', 'updateCustomerCode']),
@@ -53,7 +55,7 @@ class TicketController extends Controller implements HasMiddleware
     private const MATCH_LIMIT = 300;
 
     /** Payload keys the free-text search also looks at (new SKU, customer, claim, ledger and stock adjustment tickets). */
-    private const SEARCHED_PAYLOAD_KEYS = ['product_code', 'product_name', 'customer_name', 'business_name', 'customer_code', 'city', 'stock_adjustment_number', 'reference_number', 'document_number'];
+    private const SEARCHED_PAYLOAD_KEYS = ['product_code', 'product_name', 'customer_name', 'business_name', 'customer_code', 'city', 'stock_adjustment_number', 'reference_number', 'document_number', 'from_employee_name', 'to_employee_name', 'transfer_number'];
 
     public function index(Request $request): View
     {
@@ -393,7 +395,7 @@ class TicketController extends Controller implements HasMiddleware
 
     /**
      * Approving performs the real action (posting stock, creating a ledger entry, claim or customer), so the
-     * approver needs that right too; stock adjustments, which move stock and accounts, also ask for the password.
+     * approver needs that right too; types that move stock or money also ask for the password.
      */
     private function authorizeStockAdjustmentPosting(Request $request, Ticket $ticket): void
     {
@@ -407,7 +409,7 @@ class TicketController extends Controller implements HasMiddleware
             throw ValidationException::withMessages(['ticket' => "You cannot approve this ticket: it needs the {$permission} permission. Ask a super admin to add it to your role."]);
         }
 
-        if ($ticket->type !== TicketType::StockAdjustment) {
+        if (! $ticket->type->requiresPassword()) {
             return;
         }
 
@@ -416,6 +418,27 @@ class TicketController extends Controller implements HasMiddleware
         if (! Hash::check((string) $request->input('password'), $request->user()->password)) {
             throw ValidationException::withMessages(['password' => 'Invalid password.']);
         }
+    }
+
+    /**
+     * Shops that have a balance on a salesman's account, for the balance transfer ticket.
+     */
+    public function transferShops(Request $request, Employee $employee, CustomerBalanceTransferService $transfers): JsonResponse
+    {
+        $transfers->assertEmployeesAllowed($request->user(), $employee->id);
+
+        return response()->json($transfers->shopsWithBalance($employee->id));
+    }
+
+    /**
+     * What one shop owes on one salesman's account right now.
+     */
+    public function transferBalance(Request $request, CustomerBalanceTransferService $transfers): JsonResponse
+    {
+        $data = $request->validate(['customer_id' => ['required', 'integer'], 'employee_id' => ['required', 'integer']]);
+        $transfers->assertEmployeesAllowed($request->user(), (int) $data['employee_id']);
+
+        return response()->json(['balance' => $transfers->balance((int) $data['customer_id'], (int) $data['employee_id'])]);
     }
 
     /**
@@ -533,6 +556,7 @@ class TicketController extends Controller implements HasMiddleware
             'valuationMethods' => Product::VALUATION_METHODS,
             'warehouses' => Warehouse::query()->where('disabled', false)->orderBy('warehouse_name')->get(['id', 'warehouse_name']),
             'adjustmentTypes' => TicketRequest::ADJUSTMENT_TYPES,
+            'transferEmployees' => $type === TicketType::BalanceTransfer ? app(CustomerBalanceTransferService::class)->employeesFor($user) : collect(),
             'entryFields' => TicketEntryForms::fields($type, Supplier::query()
                 ->where('disabled', false)
                 ->when(! $user->isTicketAdmin() && $user->supplier_id, fn ($q) => $q->where('id', $user->supplier_id))

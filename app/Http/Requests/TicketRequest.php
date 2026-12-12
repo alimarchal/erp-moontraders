@@ -6,12 +6,14 @@ use App\Enums\TicketType;
 use App\Models\Product;
 use App\Models\StockBatch;
 use App\Models\Ticket;
+use App\Services\CustomerBalanceTransferService;
 use App\Services\TicketEntryForms;
 use App\Services\TicketService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 class TicketRequest extends FormRequest
@@ -66,6 +68,7 @@ class TicketRequest extends FormRequest
             TicketType::ReactivateSku => $rules + $this->reactivateRules(),
             TicketType::StockAdjustment => $rules + $this->stockAdjustmentRules(),
             TicketType::LedgerEntry, TicketType::ClaimEntry, TicketType::NewCustomer => $rules + $this->entryRules(),
+            TicketType::BalanceTransfer => $rules + $this->balanceTransferRules(),
             default => $rules + $this->priceUpdateRules(),
         };
     }
@@ -180,6 +183,24 @@ class TicketRequest extends FormRequest
     }
 
     /**
+     * One shop, moved from one salesman's account to another's: part of the balance, or all of it.
+     *
+     * @return array<string, mixed>
+     */
+    private function balanceTransferRules(): array
+    {
+        return [
+            'transfer' => ['required', 'array'],
+            'transfer.from_employee_id' => ['required', 'integer', 'exists:employees,id'],
+            'transfer.customer_id' => ['required', 'integer', 'exists:customers,id'],
+            'transfer.to_employee_id' => ['required', 'integer', 'different:transfer.from_employee_id', Rule::exists('employees', 'id')->where('is_active', true)],
+            'transfer.full' => ['nullable', 'boolean'],
+            'transfer.amount' => ['nullable', 'required_unless:transfer.full,1,true', 'numeric', 'gt:0', 'max:999999999'],
+            'transfer.reason' => ['required', 'string', 'max:1000'],
+        ];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function newSkuRules(): array
@@ -242,6 +263,12 @@ class TicketRequest extends FormRequest
                 return;
             }
 
+            if ($this->ticketType() === TicketType::BalanceTransfer) {
+                $this->validateTransfer($validator);
+
+                return;
+            }
+
             if ($this->ticketType() === TicketType::ReactivateSku) {
                 foreach ($this->input('items', []) as $index => $row) {
                     $product = Product::findOrFail($row['product_id']);
@@ -264,6 +291,32 @@ class TicketRequest extends FormRequest
                 $this->validatePriceRow($validator, $index, $row);
             }
         }];
+    }
+
+    /**
+     * The salesmen must belong to the user's company (admins may use any), and the shop must owe
+     * at least the amount on the From salesman's account. Approval checks the balance once more.
+     */
+    private function validateTransfer(Validator $validator): void
+    {
+        $transfers = app(CustomerBalanceTransferService::class);
+        $from = (int) $this->input('transfer.from_employee_id');
+
+        try {
+            $transfers->assertEmployeesAllowed($this->user(), $from, (int) $this->input('transfer.to_employee_id'));
+        } catch (ValidationException) {
+            $validator->errors()->add('transfer.to_employee_id', 'You can only use salesmen of your own company.');
+
+            return;
+        }
+
+        $balance = $transfers->balance((int) $this->input('transfer.customer_id'), $from);
+
+        if ($balance <= 0.005) {
+            $validator->errors()->add('transfer.customer_id', 'This shop has no balance on the From salesman\'s account.');
+        } elseif (! $this->boolean('transfer.full') && (float) $this->input('transfer.amount') - $balance > 0.005) {
+            $validator->errors()->add('transfer.amount', 'The shop owes only Rs '.number_format($balance, 2).' on this account.');
+        }
     }
 
     /**

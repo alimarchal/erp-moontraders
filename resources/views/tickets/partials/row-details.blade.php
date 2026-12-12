@@ -144,6 +144,17 @@
                 </div>
             @endforeach
             @break
+
+        @case(TicketType::BalanceTransfer)
+            @foreach ($items->take($shown) as $item)
+                @php $data = (array) ($item->payload ?? []); @endphp
+                <div class="tk-det-line">
+                    <span class="tk-det-sku">{{ $data['customer_code'] ?? '—' }}</span> <span class="tk-det-name">{{ $data['customer_name'] ?? '' }}</span>
+                    <span class="tk-det-change"><b>{{ isset($data['moved_amount']) ? $money($data['moved_amount']) : (! empty($data['full']) ? 'Full balance' : $money($data['amount'] ?? 0)) }}</b></span>
+                    <div class="ak-muted">{{ $data['from_employee_name'] ?? '—' }} → {{ $data['to_employee_name'] ?? '—' }}@if (! empty($data['transfer_number'])) · {{ $data['transfer_number'] }}@endif</div>
+                </div>
+            @endforeach
+            @break
     @endswitch
 
     @if ($ticket->type !== TicketType::StockAdjustment && $items->count() > $shown)

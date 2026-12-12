@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\TicketStatus;
 use App\Enums\TicketType;
 use App\Models\Customer;
+use App\Models\Employee;
 use App\Models\LedgerRegister;
 use App\Models\Product;
 use App\Models\Ticket;
@@ -132,6 +133,7 @@ class TicketService
                     TicketType::LedgerEntry => $created = $this->applyLedgerEntry($item),
                     TicketType::ClaimEntry => $created = $this->applyClaimEntry($item),
                     TicketType::NewCustomer => $created = $this->applyNewCustomer($item),
+                    TicketType::BalanceTransfer => $created = $this->applyBalanceTransfer($item, $admin, $ticket),
                 };
             }
 
@@ -191,6 +193,10 @@ class TicketService
             return $user->supplier_id ? (int) $user->supplier_id : null;
         }
 
+        if ($type === TicketType::BalanceTransfer) {
+            return Employee::whereKey($data['transfer']['from_employee_id'])->value('supplier_id');
+        }
+
         $productId = $data['items'][0]['product_id'] ?? null;
 
         return $productId ? Product::whereKey($productId)->value('supplier_id') : null;
@@ -209,6 +215,7 @@ class TicketService
             TicketType::StockAdjustment => $ticket->items()->create(['payload' => $this->adjustmentPayload($data)]),
             TicketType::NewCustomer => $ticket->items()->create(['payload' => $this->customerPayload($ticket, $user, $data['data'], $keptCustomer)]),
             TicketType::LedgerEntry, TicketType::ClaimEntry => $ticket->items()->create(['payload' => TicketEntryForms::normalize($ticket->type, $data['data'])]),
+            TicketType::BalanceTransfer => $ticket->items()->create(['payload' => $this->transferPayload($data['transfer'])]),
             TicketType::PriceUpdate => collect($data['items'])->each(fn (array $row) => $this->createPriceItem($ticket, $row)),
             TicketType::ReactivateSku => collect($data['items'])->each(function (array $row) use ($ticket) {
                 $product = Product::findOrFail($row['product_id']);
@@ -220,6 +227,51 @@ class TicketService
                 ]);
             }),
         };
+    }
+
+    /**
+     * What the ticket asks to move, with the names and the balance as they were when it was raised,
+     * so the ticket still reads correctly if a name or the balance changes later.
+     *
+     * @param  array<string, mixed>  $transfer
+     * @return array<string, mixed>
+     */
+    private function transferPayload(array $transfer): array
+    {
+        $full = filter_var($transfer['full'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $customer = Customer::findOrFail($transfer['customer_id']);
+        $employees = Employee::whereIn('id', [$transfer['from_employee_id'], $transfer['to_employee_id']])->pluck('name', 'id');
+
+        return [
+            'customer_id' => (int) $customer->id,
+            'customer_code' => $customer->customer_code,
+            'customer_name' => $customer->customer_name,
+            'from_employee_id' => (int) $transfer['from_employee_id'],
+            'from_employee_name' => $employees[$transfer['from_employee_id']] ?? null,
+            'to_employee_id' => (int) $transfer['to_employee_id'],
+            'to_employee_name' => $employees[$transfer['to_employee_id']] ?? null,
+            'full' => $full,
+            'amount' => $full ? null : round((float) $transfer['amount'], 2),
+            'reason' => trim((string) $transfer['reason']),
+            'balance_at_submit' => app(CustomerBalanceTransferService::class)->balance((int) $customer->id, (int) $transfer['from_employee_id']),
+        ];
+    }
+
+    /**
+     * Moves the balance now, checked against the balance of this moment, and links the transfer to the ticket.
+     */
+    private function applyBalanceTransfer(TicketItem $item, User $admin, Ticket $ticket): string
+    {
+        $data = $item->payload;
+
+        $transfer = app(CustomerBalanceTransferService::class)->transfer(
+            (int) $data['customer_id'], (int) $data['from_employee_id'], (int) $data['to_employee_id'],
+            ! empty($data['full']) ? null : (float) $data['amount'], (string) $data['reason'], $admin, $ticket,
+        );
+
+        $item->update(['payload' => $data + ['transfer_id' => $transfer->id, 'transfer_number' => $transfer->transfer_number, 'moved_amount' => (float) $transfer->amount]]);
+
+        return "Transfer {$transfer->transfer_number} done: Rs ".number_format((float) $transfer->amount, 2)." from {$transfer->fromEmployee->name} to {$transfer->toEmployee->name}.";
     }
 
     /**

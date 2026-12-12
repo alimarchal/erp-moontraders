@@ -147,6 +147,52 @@
                             @if ($ticket->isPending())
                                 <div class="tk-warn">System quantities are re-read from live stock when the ticket is approved, so a count taken against old stock never posts a wrong difference.</div>
                             @endif
+                        @elseif ($ticket->type === TicketType::BalanceTransfer)
+                            @php
+                                $data = $item->payload;
+                                $liveBalance = $ticket->isPending() ? app(\App\Services\CustomerBalanceTransferService::class)->balance((int) $data['customer_id'], (int) $data['from_employee_id']) : null;
+                                $askedAmount = ! empty($data['full']) ? null : (float) $data['amount'];
+                            @endphp
+                            @include('customer-balance-transfers.partials.style')
+                            <header class="uf-card-head">
+                                <h2 class="uf-card-title"><span class="uf-step">{{ $loop->iteration }}</span> {{ $data['customer_code'] ? $data['customer_code'].' — ' : '' }}{{ $data['customer_name'] ?? 'Shop' }}</h2>
+                                @if (! empty($data['transfer_number']))
+                                    @can('customer-balance-transfer-list')
+                                        <a href="{{ route('customer-balance-transfers.index', ['search' => $data['transfer_number']]) }}" class="ak-btn ak-btn-outline ak-btn-sm">{{ $data['transfer_number'] }}</a>
+                                    @else
+                                        <span class="ak-pill">{{ $data['transfer_number'] }}</span>
+                                    @endcan
+                                @else
+                                    <span class="ak-pill">{{ ! empty($data['full']) ? 'Full balance' : 'Part of the balance' }}</span>
+                                @endif
+                            </header>
+                            <div class="uf-body">
+                                <div class="bt-preview">
+                                    <div class="bt-acc"><span class="bt-acc-name">From</span><span class="bt-acc-fig">{{ $data['from_employee_name'] ?? '—' }}</span></div>
+                                    <div class="bt-arrow" aria-hidden="true"><span>{{ isset($data['moved_amount']) ? 'Rs '.number_format((float) $data['moved_amount'], 2) : ($askedAmount !== null ? 'Rs '.number_format($askedAmount, 2) : 'Full') }}</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>
+                                    </div>
+                                    <div class="bt-acc"><span class="bt-acc-name">To</span><span class="bt-acc-fig">{{ $data['to_employee_name'] ?? '—' }}</span></div>
+                                </div>
+                                <dl class="tk-list tk-list-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); column-gap:24px; margin-top:12px">
+                                    <div><dt>Amount asked</dt><dd>{{ $askedAmount === null ? 'Full balance' : number_format($askedAmount, 2) }}</dd></div>
+                                    <div><dt>Balance when raised</dt><dd>{{ number_format((float) ($data['balance_at_submit'] ?? 0), 2) }}</dd></div>
+                                    @if ($liveBalance !== null)
+                                        <div><dt>Balance now</dt><dd>{{ number_format($liveBalance, 2) }}</dd></div>
+                                    @endif
+                                    @if (isset($data['moved_amount']))
+                                        <div><dt>Moved</dt><dd class="ak-strong">{{ number_format((float) $data['moved_amount'], 2) }}</dd></div>
+                                    @endif
+                                    <div style="grid-column:1/-1"><dt>Reason</dt><dd style="white-space:pre-line">{{ $data['reason'] ?? '' }}</dd></div>
+                                </dl>
+                            </div>
+                            @if ($ticket->isPending())
+                                @if ($liveBalance !== null && $askedAmount !== null && $askedAmount - $liveBalance > 0.005)
+                                    <div class="tk-warn">The shop now owes only Rs {{ number_format($liveBalance, 2) }} on this account, less than the amount asked. Approving will be refused.</div>
+                                @else
+                                    <div class="tk-warn is-info">The balance is checked again when the ticket is approved. A full transfer moves whatever the shop owes at that moment.</div>
+                                @endif
+                            @endif
                         @elseif ($ticket->type->isSimpleEntry())
                             @php
                                 $data = $item->payload;
@@ -260,7 +306,12 @@
                     <div class="uf-note uf-note-warn">You can review tickets, but approving this type also needs the <b>{{ $applyPermission }}</b> permission. Ask a super admin to add it to your role.</div>
                 @endif
                 @if ($canReview)
-                    @php $isAdjustment = $ticket->type === TicketType::StockAdjustment; @endphp
+                    @php
+                        $isAdjustment = $ticket->type === TicketType::StockAdjustment;
+                        $isTransfer = $ticket->type === TicketType::BalanceTransfer;
+                        $needsPassword = $ticket->type->requiresPassword();
+                        $approveLabel = $isAdjustment ? 'Approve & post' : ($isTransfer ? 'Approve & transfer' : 'Approve');
+                    @endphp
                     <section class="uf-card tk-review" aria-label="Review">
                         <header class="uf-card-head"><h2 class="uf-card-title">Review</h2></header>
                         <form method="POST" action="{{ route('tickets.approve', $ticket) }}" class="uf-body" x-data="{ modal: null, remarksMissing: false, submitting: false }" @submit="if (submitting) { $event.preventDefault(); return; } submitting = true" @pageshow.window="submitting = false">
@@ -268,6 +319,8 @@
                             <p class="tk-hint">
                                 @if ($isAdjustment)
                                     Approving creates the stock adjustment and <b>posts it</b> (stock, valuation and journal entry), exactly like posting it on the Stock Adjustments screen.
+                                @elseif ($isTransfer)
+                                    Approving <b>moves the balance</b> from one salesman's account to the other's, exactly like a transfer in Settings › Balance Transfers.
                                 @else
                                     {{ $ticket->type->isSimpleEntry() ? 'Approving creates the record now, exactly like adding it on its own screen.' : 'Approving applies the change to live data immediately, exactly like editing the product.' }}
                                 @endif
@@ -277,7 +330,7 @@
                             <div class="tk-review-actions">
                                 <button type="button" class="ak-btn ak-btn-danger-outline"
                                     @click="if (! $refs.remarks.value.trim()) { remarksMissing = true; $refs.remarks.focus(); } else { modal = 'reject' }">Reject</button>
-                                <button type="button" class="ak-btn ak-btn-success" @click="modal = 'approve'">{{ $isAdjustment ? 'Approve & post' : 'Approve' }}</button>
+                                <button type="button" class="ak-btn ak-btn-success" @click="modal = 'approve'">{{ $approveLabel }}</button>
                             </div>
 
                             {{-- Confirmation modals (same look as the other screens) --}}
@@ -290,12 +343,12 @@
                                             <svg x-show="modal === 'approve'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
                                         </span>
                                         <div style="width:100%">
-                                            <h3 x-text="modal === 'reject' ? 'Reject {{ $ticket->ticket_number }}?' : '{{ $isAdjustment ? 'Approve and post' : 'Approve' }} {{ $ticket->ticket_number }}?'"></h3>
+                                            <h3 x-text="modal === 'reject' ? 'Reject {{ $ticket->ticket_number }}?' : '{{ $isAdjustment ? 'Approve and post' : ($isTransfer ? 'Approve and transfer' : 'Approve') }} {{ $ticket->ticket_number }}?'"></h3>
                                             <p x-show="modal === 'reject'">Nothing in the system changes. The requester sees your remarks.</p>
                                             <p x-show="modal === 'approve'">
-                                                {{ $isAdjustment ? 'The stock adjustment is created and posted now. This moves stock and creates a journal entry.' : 'The change is applied to the system now and written to the price change log.' }}
+                                                {{ $isAdjustment ? 'The stock adjustment is created and posted now. This moves stock and creates a journal entry.' : ($isTransfer ? 'The balance is moved now: one entry leaves the first salesman\'s account and the same amount is added to the second\'s.' : 'The change is applied to the system now and written to the price change log.') }}
                                             </p>
-                                            @if ($isAdjustment)
+                                            @if ($needsPassword)
                                                 <div class="uf-field" style="margin-top:12px" x-show="modal === 'approve'">
                                                     <label for="tk-password">Confirm with your password</label>
                                                     <input id="tk-password" type="password" name="password" autocomplete="current-password" :required="modal === 'approve'" :disabled="modal !== 'approve'">
@@ -305,7 +358,7 @@
                                     </div>
                                     <div class="uf-modal-foot">
                                         <button type="button" class="ak-btn ak-btn-outline" @click="modal = null">Cancel</button>
-                                        <button type="submit" x-show="modal === 'approve'" class="ak-btn ak-btn-success" :disabled="submitting">{{ $isAdjustment ? 'Approve & post' : 'Approve' }}</button>
+                                        <button type="submit" x-show="modal === 'approve'" class="ak-btn ak-btn-success" :disabled="submitting">{{ $approveLabel }}</button>
                                         <button type="submit" x-show="modal === 'reject'" :disabled="submitting" formaction="{{ route('tickets.reject', $ticket) }}" class="ak-btn ak-btn-danger-outline">Reject ticket</button>
                                     </div>
                                 </div>

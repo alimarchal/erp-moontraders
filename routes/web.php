@@ -743,6 +743,8 @@ Route::middleware(['auth:sanctum', config('jetstream.auth_session'), 'verified']
     Route::get('tickets/products/{product}/batches', [TicketController::class, 'batches'])->name('tickets.product-batches');
     Route::get('tickets/customer-code/check', [TicketController::class, 'checkCustomerCode'])->name('tickets.customer-code.check');
     Route::get('tickets/help', [TicketController::class, 'help'])->name('tickets.help');
+    Route::get('tickets/balance-transfer/salesmen/{employee}/shops', [TicketController::class, 'transferShops'])->name('tickets.transfer-shops');
+    Route::get('tickets/balance-transfer/balance', [TicketController::class, 'transferBalance'])->name('tickets.transfer-balance');
     Route::get('tickets/stock-adjustment/products/{product}/warehouses/{warehouse}/batches', [TicketController::class, 'adjustmentBatches'])->name('tickets.adjustment-batches');
     Route::post('tickets/{ticket}/approve', [TicketController::class, 'approve'])->middleware('throttle:password-confirm')->name('tickets.approve');
     Route::post('tickets/{ticket}/customer-code', [TicketController::class, 'updateCustomerCode'])->name('tickets.customer-code');

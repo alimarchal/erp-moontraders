@@ -11,6 +11,7 @@ enum TicketType: string
     case LedgerEntry = 'ledger_entry';
     case ClaimEntry = 'claim_entry';
     case NewCustomer = 'new_customer';
+    case BalanceTransfer = 'balance_transfer';
 
     public function label(): string
     {
@@ -22,6 +23,7 @@ enum TicketType: string
             self::LedgerEntry => 'Supplier Ledger Entry',
             self::ClaimEntry => 'Claim Register Entry',
             self::NewCustomer => 'New Customer',
+            self::BalanceTransfer => 'Shop Balance Transfer',
         };
     }
 
@@ -38,6 +40,7 @@ enum TicketType: string
             self::LedgerEntry => 'Ledger entry',
             self::ClaimEntry => 'Claim entry',
             self::NewCustomer => 'New customer',
+            self::BalanceTransfer => 'Balance transfer',
         };
     }
 
@@ -59,8 +62,17 @@ enum TicketType: string
             self::LedgerEntry => 'report-audit-ledger-register-create',
             self::ClaimEntry => 'claim-register-create',
             self::NewCustomer => 'customer-create',
+            self::BalanceTransfer => 'customer-balance-transfer-create',
             default => null,
         };
+    }
+
+    /**
+     * Approving moves stock or money, so the approver confirms with their password.
+     */
+    public function requiresPassword(): bool
+    {
+        return in_array($this, [self::StockAdjustment, self::BalanceTransfer], true);
     }
 
     public function description(): string
@@ -73,6 +85,7 @@ enum TicketType: string
             self::LedgerEntry => 'Add a line to the supplier ledger register. Only the entry is created; it is not posted.',
             self::ClaimEntry => 'Add a claim or recovery to the claim register. Only the entry is created; it is not posted.',
             self::NewCustomer => 'Ask for a new customer to be created.',
+            self::BalanceTransfer => "Move all or part of a shop's balance from one salesman's account to another's. The money moves when an admin approves.",
         };
     }
 
@@ -88,6 +101,7 @@ enum TicketType: string
             self::LedgerEntry => 'M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25',
             self::ClaimEntry => 'M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z',
             self::NewCustomer => 'M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM3 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 019.374 21c-2.331 0-4.512-.645-6.374-1.766z',
+            self::BalanceTransfer => 'M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5',
             self::ReactivateSku => 'M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99',
         };
     }

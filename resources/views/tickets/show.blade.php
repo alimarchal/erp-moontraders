@@ -165,24 +165,24 @@
                                 @endif
                             </header>
                             <div class="uf-body">
-                                <dl class="tk-list tk-list-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); column-gap:24px">
+                                <dl class="tk-list tk-list-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); column-gap:24px">
                                     <div><dt>Salesman</dt><dd>{{ $data['employee_name'] ?? '—' }}</dd></div>
                                     <div><dt>Goods go into</dt><dd>{{ $data['warehouse_name'] ?? '—' }}</dd></div>
                                     <div><dt>Date</dt><dd>{{ \Illuminate\Support\Carbon::parse($data['adjustment_date'])->format('d M Y') }}</dd></div>
-                                    <div><dt>Shop owed when raised</dt><dd>{{ number_format((float) ($data['balance_at_submit'] ?? 0), 2) }}</dd></div>
+                                    <div><dt>Shop owed when raised</dt><dd style="white-space:nowrap">Rs {{ number_format((float) ($data['balance_at_submit'] ?? 0), 2) }}</dd></div>
                                     @if ($liveBalance !== null)
-                                        <div><dt>Shop owes now</dt><dd>{{ number_format($liveBalance, 2) }}</dd></div>
+                                        <div><dt>Shop owes now</dt><dd style="white-space:nowrap">Rs {{ number_format($liveBalance, 2) }}</dd></div>
                                     @endif
                                     <div style="grid-column:1/-1"><dt>Reason</dt><dd style="white-space:pre-line">{{ $data['reason'] ?? '' }}</dd></div>
                                 </dl>
                             </div>
-                            <div class="tk-table-wrap">
-                                <table class="ak-table">
+                            <div class="ak-dt-scroll">
+                                <table class="ak-dt" style="min-width:0">
                                     <thead><tr><th>Product</th><th>Batch</th><th class="ak-num">Quantity</th><th class="ak-num">Rate</th><th class="ak-num">Value</th></tr></thead>
                                     <tbody>
                                         @foreach ($data['items'] ?? [] as $line)
                                             <tr>
-                                                <td data-label="Product"><span class="ak-strong">{{ $line['product_code'] ?? '' }}</span> {{ $line['product_name'] ?? 'Deleted product' }}</td>
+                                                <td class="ak-strong" data-label="Product">{{ $line['product_name'] ?? 'Deleted product' }}@if (! empty($line['product_code']) && $line['product_code'] !== ($line['product_name'] ?? null)) <small class="ak-muted">{{ $line['product_code'] }}</small>@endif</td>
                                                 <td data-label="Batch">{{ $line['batch_code'] ?? '—' }}</td>
                                                 <td data-label="Quantity" class="ak-num">{{ rtrim(rtrim(number_format((float) $line['quantity'], 3), '0'), '.') }}</td>
                                                 <td data-label="Rate" class="ak-num">{{ number_format((float) $line['rate'], 2) }}</td>

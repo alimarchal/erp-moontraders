@@ -409,14 +409,18 @@
                                 @endcan
                                 <small>{{ $adjustment->journalEntry->reference }} &middot; {{ $adjustment->journalEntry->entry_date?->format('d M Y') }} &middot; {{ \Illuminate\Support\Str::headline((string) $adjustment->journalEntry->status) }}</small>
                             </span>
-                            <span style="white-space:nowrap; font-variant-numeric:tabular-nums">Rs {{ number_format((float) $adjustment->journalEntry->total_debit) }}</span>
+                            <span style="white-space:nowrap; font-variant-numeric:tabular-nums">Rs {{ number_format((float) $adjustment->journalEntry->details()->sum('debit'), 2) }}</span>
                         </li>
                     </ul>
                 @else
                     <p class="gs-empty">{{ $isDraft ? 'Posting writes a journal entry between Stock in Hand and the stock loss / gain account for the type.' : 'No journal entry is linked to this adjustment (for example a selling-cost-only change).' }}</p>
                 @endif
                 <div class="gs-gl">
-                    A shortage credits Stock in Hand; an excess or a higher unit cost debits it. Selling cost changes move no money.
+                    @if ($adjustment->isGoodsReturn())
+                        The goods come back into Stock in Hand at the batch cost and Cost of Goods Sold goes down by the same amount; Sales and Debtors go down by the value the shop is credited.
+                    @else
+                        A shortage credits Stock in Hand; an excess or a higher unit cost debits it. Selling cost changes move no money.
+                    @endif
                 </div>
             </section>
 

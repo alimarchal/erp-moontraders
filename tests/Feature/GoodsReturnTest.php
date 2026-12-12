@@ -260,6 +260,10 @@ it('takes goods back through the Stock Adjustment screens: save a draft, edit it
     expect($adjustment->fresh()->status)->toBe('posted')
         ->and(app(CustomerBalanceTransferService::class)->balance($this->shop->id, $this->salesman->id))->toBe(8200.0)
         ->and((float) CurrentStockByBatch::where('stock_batch_id', $this->batch->id)->where('warehouse_id', $this->warehouse->id)->value('quantity_on_hand'))->toBe(24.0);
+
+    $this->get(route('stock-adjustments.show', $adjustment))->assertOk()
+        ->assertSeeText('Rs 3,000.00')
+        ->assertSeeText('Sales and Debtors go down by the value');
 });
 
 it('shows a goods return that is too big as a form error and saves nothing', function () {

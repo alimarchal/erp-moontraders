@@ -55,7 +55,7 @@ class TicketController extends Controller implements HasMiddleware
     private const MATCH_LIMIT = 300;
 
     /** Payload keys the free-text search also looks at (new SKU, customer, claim, ledger and stock adjustment tickets). */
-    private const SEARCHED_PAYLOAD_KEYS = ['product_code', 'product_name', 'customer_name', 'business_name', 'customer_code', 'city', 'stock_adjustment_number', 'reference_number', 'document_number', 'from_employee_name', 'to_employee_name', 'transfer_number'];
+    private const SEARCHED_PAYLOAD_KEYS = ['product_code', 'product_name', 'customer_name', 'business_name', 'customer_code', 'city', 'stock_adjustment_number', 'reference_number', 'document_number', 'from_employee_name', 'to_employee_name', 'transfer_number', 'employee_name', 'stock_adjustment_number'];
 
     public function index(Request $request): View
     {
@@ -556,7 +556,7 @@ class TicketController extends Controller implements HasMiddleware
             'valuationMethods' => Product::VALUATION_METHODS,
             'warehouses' => Warehouse::query()->where('disabled', false)->orderBy('warehouse_name')->get(['id', 'warehouse_name']),
             'adjustmentTypes' => TicketRequest::ADJUSTMENT_TYPES,
-            'transferEmployees' => $type === TicketType::BalanceTransfer ? app(CustomerBalanceTransferService::class)->employeesFor($user) : collect(),
+            'transferEmployees' => in_array($type, [TicketType::BalanceTransfer, TicketType::GoodsReturn], true) ? app(CustomerBalanceTransferService::class)->employeesFor($user) : collect(),
             'entryFields' => TicketEntryForms::fields($type, Supplier::query()
                 ->where('disabled', false)
                 ->when(! $user->isTicketAdmin() && $user->supplier_id, fn ($q) => $q->where('id', $user->supplier_id))

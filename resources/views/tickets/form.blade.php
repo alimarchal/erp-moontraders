@@ -7,7 +7,7 @@
     $label = 'block text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1';
     $existingRows = [];
 
-    if ($isEdit && ! in_array($type, [TicketType::NewSku, TicketType::BalanceTransfer], true)) {
+    if ($isEdit && ! in_array($type, [TicketType::NewSku, TicketType::BalanceTransfer, TicketType::GoodsReturn], true)) {
         $existingRows = $ticket->items->map(fn ($item) => [
             'product_id' => $item->product_id,
             'batch_scope' => $item->apply_to_all_batches ? 'all' : 'selected',
@@ -32,6 +32,7 @@
     $rows = old('items', $existingRows);
     $sku = old('sku', $isEdit && $type === TicketType::NewSku ? ($ticket->items->first()->payload ?? []) : []);
     $transfer = old('transfer', $isEdit && $type === TicketType::BalanceTransfer ? ($ticket->items->first()->payload ?? []) : []);
+    $goods = old('goods_return', $isEdit && $type === TicketType::GoodsReturn ? ($ticket->items->first()->payload ?? []) : []);
 @endphp
 
 <script>
@@ -199,7 +200,7 @@
             <div class="uf-field">
                 <label for="title">Title <span class="uf-req">*</span></label>
                 <input id="title" name="title" type="text" required maxlength="191" autofocus value="{{ old('title', $ticket?->title) }}"
-                    placeholder="{{ match ($type) { TicketType::PriceUpdate => 'e.g. Revised trade prices for November', TicketType::NewSku => 'e.g. Add Zeera Biscuit 200g', TicketType::ReactivateSku => 'e.g. Bring back seasonal SKU', TicketType::StockAdjustment => 'e.g. Damaged cartons found in rack 4', TicketType::LedgerEntry => 'e.g. Nestle invoice 4500123 for October', TicketType::ClaimEntry => 'e.g. Price difference claim October', TicketType::NewCustomer => 'e.g. Add Al-Madina General Store', TicketType::BalanceTransfer => 'e.g. Move Madina Store to Adeel\'s route' } }}">
+                    placeholder="{{ match ($type) { TicketType::PriceUpdate => 'e.g. Revised trade prices for November', TicketType::NewSku => 'e.g. Add Zeera Biscuit 200g', TicketType::ReactivateSku => 'e.g. Bring back seasonal SKU', TicketType::StockAdjustment => 'e.g. Damaged cartons found in rack 4', TicketType::LedgerEntry => 'e.g. Nestle invoice 4500123 for October', TicketType::ClaimEntry => 'e.g. Price difference claim October', TicketType::NewCustomer => 'e.g. Add Al-Madina General Store', TicketType::BalanceTransfer => 'e.g. Move Madina Store to Adeel\'s route', TicketType::GoodsReturn => 'e.g. Take back unpaid biscuits from Madina Store' } }}">
             </div>
             <div class="tk-top-wide">
                 <label class="tk-label" for="description">Description <span class="ak-muted" style="font-weight:400">(optional)</span></label>
@@ -290,6 +291,16 @@
                     'shopsUrl' => route('tickets.transfer-shops', ['employee' => '__E__']),
                     'balanceUrl' => route('tickets.transfer-balance'),
                 ])
+            </div>
+        </section>
+    @elseif ($type === TicketType::GoodsReturn)
+        <section class="uf-card" aria-labelledby="tk-goods">
+            <header class="uf-card-head"><div>
+                <h2 class="uf-card-title" id="tk-goods"><span class="uf-step">2</span> Goods taken back</h2>
+                <p class="uf-card-sub">Pick the salesman first: their shops that owe something, and their company's products, appear. When an admin approves, the stock comes back into the warehouse and the shop's balance goes down by the value.</p>
+            </div></header>
+            <div class="uf-body">
+                @include('stock-adjustments.partials.goods-return-fields', ['employees' => $transferEmployees, 'warehouses' => $warehouses, 'prefix' => 'goods_return', 'values' => $goods])
             </div>
         </section>
     @elseif ($type->isSimpleEntry())
@@ -524,6 +535,8 @@
                 one record
             @elseif ($type === TicketType::BalanceTransfer)
                 one shop
+            @elseif ($type === TicketType::GoodsReturn)
+                goods from one shop
             @else
                 <span x-text="productCount() + ' {{ $type === TicketType::ReactivateSku ? 'SKU(s)' : 'product(s)' }}'"></span>
                 @if ($type === TicketType::PriceUpdate) &middot; <span x-text="changeCount() + ' value(s) changing'"></span> @endif

@@ -35,7 +35,7 @@ class GoodsReturnService
      */
     public function draft(array $data, User $user): StockAdjustment
     {
-        $data = $this->validate($data, $user);
+        $data = $this->check($data, $user);
 
         return DB::transaction(function () use ($data, $user) {
             $adjustment = $this->adjustments->createAdjustmentRecord([
@@ -75,7 +75,7 @@ class GoodsReturnService
             throw ValidationException::withMessages(['items' => 'Only a draft goods return can be changed.']);
         }
 
-        $data = $this->validate($data, $user);
+        $data = $this->check($data, $user);
 
         return DB::transaction(function () use ($adjustment, $data, $user) {
             $adjustment->update([
@@ -152,12 +152,14 @@ class GoodsReturnService
     }
 
     /**
+     * Check a goods return without saving it (the ticket checks this when raised, and draft() again on approval).
+     *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed> the validated data, plus the built lines and the sale value
      *
      * @throws ValidationException
      */
-    private function validate(array $data, User $user): array
+    public function check(array $data, User $user): array
     {
         $supplierId = (! $user->isTicketAdmin() && $user->supplier_id) ? (int) $user->supplier_id : null;
 

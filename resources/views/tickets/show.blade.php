@@ -147,6 +147,59 @@
                             @if ($ticket->isPending())
                                 <div class="tk-warn">System quantities are re-read from live stock when the ticket is approved, so a count taken against old stock never posts a wrong difference.</div>
                             @endif
+                        @elseif ($ticket->type === TicketType::GoodsReturn)
+                            @php
+                                $data = $item->payload;
+                                $liveBalance = $ticket->isPending() ? app(\App\Services\CustomerBalanceTransferService::class)->balance((int) $data['customer_id'], (int) $data['employee_id']) : null;
+                            @endphp
+                            <header class="uf-card-head">
+                                <h2 class="uf-card-title"><span class="uf-step">{{ $loop->iteration }}</span> {{ $data['customer_code'] ? $data['customer_code'].' — ' : '' }}{{ $data['customer_name'] ?? 'Shop' }}</h2>
+                                @if (! empty($data['stock_adjustment_id']))
+                                    @can('stock-adjustment-list')
+                                        <a href="{{ route('stock-adjustments.show', $data['stock_adjustment_id']) }}" class="ak-btn ak-btn-outline ak-btn-sm">{{ $data['stock_adjustment_number'] }}</a>
+                                    @else
+                                        <span class="ak-pill">{{ $data['stock_adjustment_number'] }}</span>
+                                    @endcan
+                                @else
+                                    <span class="ak-pill">Goods taken back</span>
+                                @endif
+                            </header>
+                            <div class="uf-body">
+                                <dl class="tk-list tk-list-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); column-gap:24px">
+                                    <div><dt>Salesman</dt><dd>{{ $data['employee_name'] ?? '—' }}</dd></div>
+                                    <div><dt>Goods go into</dt><dd>{{ $data['warehouse_name'] ?? '—' }}</dd></div>
+                                    <div><dt>Date</dt><dd>{{ \Illuminate\Support\Carbon::parse($data['adjustment_date'])->format('d M Y') }}</dd></div>
+                                    <div><dt>Shop owed when raised</dt><dd>{{ number_format((float) ($data['balance_at_submit'] ?? 0), 2) }}</dd></div>
+                                    @if ($liveBalance !== null)
+                                        <div><dt>Shop owes now</dt><dd>{{ number_format($liveBalance, 2) }}</dd></div>
+                                    @endif
+                                    <div style="grid-column:1/-1"><dt>Reason</dt><dd style="white-space:pre-line">{{ $data['reason'] ?? '' }}</dd></div>
+                                </dl>
+                            </div>
+                            <div class="tk-table-wrap">
+                                <table class="ak-table">
+                                    <thead><tr><th>Product</th><th>Batch</th><th class="ak-num">Quantity</th><th class="ak-num">Rate</th><th class="ak-num">Value</th></tr></thead>
+                                    <tbody>
+                                        @foreach ($data['items'] ?? [] as $line)
+                                            <tr>
+                                                <td data-label="Product"><span class="ak-strong">{{ $line['product_code'] ?? '' }}</span> {{ $line['product_name'] ?? 'Deleted product' }}</td>
+                                                <td data-label="Batch">{{ $line['batch_code'] ?? '—' }}</td>
+                                                <td data-label="Quantity" class="ak-num">{{ rtrim(rtrim(number_format((float) $line['quantity'], 3), '0'), '.') }}</td>
+                                                <td data-label="Rate" class="ak-num">{{ number_format((float) $line['rate'], 2) }}</td>
+                                                <td data-label="Value" class="ak-num ak-strong">{{ number_format((float) $line['value'], 2) }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                    <tfoot><tr><td colspan="4" class="ak-strong">Shop credited</td><td class="ak-num ak-strong">{{ number_format((float) ($data['sale_value'] ?? 0), 2) }}</td></tr></tfoot>
+                                </table>
+                            </div>
+                            @if ($ticket->isPending())
+                                @if ($liveBalance !== null && (float) $data['sale_value'] - $liveBalance > 0.005)
+                                    <div class="tk-warn">The shop now owes only Rs {{ number_format($liveBalance, 2) }} on this account, less than the goods are worth. Approving will be refused.</div>
+                                @else
+                                    <div class="tk-warn is-info">Approving creates the goods return and posts it: stock comes back at the batch cost, Sales and Debtors go down by the value, and the shop's balance is checked again first.</div>
+                                @endif
+                            @endif
                         @elseif ($ticket->type === TicketType::BalanceTransfer)
                             @php
                                 $data = $item->payload;
@@ -309,8 +362,9 @@
                     @php
                         $isAdjustment = $ticket->type === TicketType::StockAdjustment;
                         $isTransfer = $ticket->type === TicketType::BalanceTransfer;
+                        $isGoodsReturn = $ticket->type === TicketType::GoodsReturn;
                         $needsPassword = $ticket->type->requiresPassword();
-                        $approveLabel = $isAdjustment ? 'Approve & post' : ($isTransfer ? 'Approve & transfer' : 'Approve');
+                        $approveLabel = $isAdjustment || $isGoodsReturn ? 'Approve & post' : ($isTransfer ? 'Approve & transfer' : 'Approve');
                     @endphp
                     <section class="uf-card tk-review" aria-label="Review">
                         <header class="uf-card-head"><h2 class="uf-card-title">Review</h2></header>
@@ -319,6 +373,8 @@
                             <p class="tk-hint">
                                 @if ($isAdjustment)
                                     Approving creates the stock adjustment and <b>posts it</b> (stock, valuation and journal entry), exactly like posting it on the Stock Adjustments screen.
+                                @elseif ($isGoodsReturn)
+                                    Approving creates the goods return and <b>posts it</b> (stock, valuation, journal and the shop's account), exactly like posting it on the Stock Adjustments screen.
                                 @elseif ($isTransfer)
                                     Approving <b>moves the balance</b> from one salesman's account to the other's, exactly like a transfer in Settings › Balance Transfers.
                                 @else
@@ -343,10 +399,10 @@
                                             <svg x-show="modal === 'approve'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
                                         </span>
                                         <div style="width:100%">
-                                            <h3 x-text="modal === 'reject' ? 'Reject {{ $ticket->ticket_number }}?' : '{{ $isAdjustment ? 'Approve and post' : ($isTransfer ? 'Approve and transfer' : 'Approve') }} {{ $ticket->ticket_number }}?'"></h3>
+                                            <h3 x-text="modal === 'reject' ? 'Reject {{ $ticket->ticket_number }}?' : '{{ $isAdjustment || $isGoodsReturn ? 'Approve and post' : ($isTransfer ? 'Approve and transfer' : 'Approve') }} {{ $ticket->ticket_number }}?'"></h3>
                                             <p x-show="modal === 'reject'">Nothing in the system changes. The requester sees your remarks.</p>
                                             <p x-show="modal === 'approve'">
-                                                {{ $isAdjustment ? 'The stock adjustment is created and posted now. This moves stock and creates a journal entry.' : ($isTransfer ? 'The balance is moved now: one entry leaves the first salesman\'s account and the same amount is added to the second\'s.' : 'The change is applied to the system now and written to the price change log.') }}
+                                                {{ $isAdjustment ? 'The stock adjustment is created and posted now. This moves stock and creates a journal entry.' : ($isGoodsReturn ? 'The goods return is created and posted now: the stock comes back, a journal entry is written and the shop\'s balance goes down.' : ($isTransfer ? 'The balance is moved now: one entry leaves the first salesman\'s account and the same amount is added to the second\'s.' : 'The change is applied to the system now and written to the price change log.')) }}
                                             </p>
                                             @if ($needsPassword)
                                                 <div class="uf-field" style="margin-top:12px" x-show="modal === 'approve'">

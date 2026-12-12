@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\StockBatch;
 use App\Models\Ticket;
 use App\Services\CustomerBalanceTransferService;
+use App\Services\GoodsReturnService;
 use App\Services\TicketEntryForms;
 use App\Services\TicketService;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -69,6 +70,7 @@ class TicketRequest extends FormRequest
             TicketType::StockAdjustment => $rules + $this->stockAdjustmentRules(),
             TicketType::LedgerEntry, TicketType::ClaimEntry, TicketType::NewCustomer => $rules + $this->entryRules(),
             TicketType::BalanceTransfer => $rules + $this->balanceTransferRules(),
+            TicketType::GoodsReturn => $rules + $this->goodsReturnRules(),
             default => $rules + $this->priceUpdateRules(),
         };
     }
@@ -201,6 +203,29 @@ class TicketRequest extends FormRequest
     }
 
     /**
+     * The shape only: GoodsReturnService::check() (run in after()) decides the rest, as it does on approval.
+     *
+     * @return array<string, mixed>
+     */
+    private function goodsReturnRules(): array
+    {
+        return [
+            'goods_return' => ['required', 'array'],
+            'goods_return.adjustment_date' => ['required', 'date', 'before_or_equal:today'],
+            'goods_return.warehouse_id' => ['required', 'integer'],
+            'goods_return.customer_id' => ['required', 'integer'],
+            'goods_return.employee_id' => ['required', 'integer'],
+            'goods_return.reason' => ['required', 'string', 'max:1000'],
+            'goods_return.notes' => ['nullable', 'string', 'max:2000'],
+            'goods_return.items' => ['required', 'array', 'min:1'],
+            'goods_return.items.*.product_id' => ['required', 'integer'],
+            'goods_return.items.*.stock_batch_id' => ['required', 'integer'],
+            'goods_return.items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'goods_return.items.*.rate' => ['required', 'numeric', 'min:0'],
+        ];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function newSkuRules(): array
@@ -265,6 +290,18 @@ class TicketRequest extends FormRequest
 
             if ($this->ticketType() === TicketType::BalanceTransfer) {
                 $this->validateTransfer($validator);
+
+                return;
+            }
+
+            if ($this->ticketType() === TicketType::GoodsReturn) {
+                try {
+                    app(GoodsReturnService::class)->check($this->input('goods_return'), $this->user());
+                } catch (ValidationException $e) {
+                    foreach ($e->errors() as $key => $messages) {
+                        $validator->errors()->add("goods_return.{$key}", $messages[0]);
+                    }
+                }
 
                 return;
             }

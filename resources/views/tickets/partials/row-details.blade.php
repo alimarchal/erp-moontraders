@@ -155,6 +155,17 @@
                 </div>
             @endforeach
             @break
+
+        @case(TicketType::GoodsReturn)
+            @foreach ($items->take($shown) as $item)
+                @php $data = (array) ($item->payload ?? []); @endphp
+                <div class="tk-det-line">
+                    <span class="tk-det-sku">{{ $data['customer_code'] ?? '—' }}</span> <span class="tk-det-name">{{ $data['customer_name'] ?? '' }}</span>
+                    <span class="tk-det-change"><b>{{ $money($data['sale_value'] ?? 0) }}</b></span>
+                    <div class="ak-muted">{{ count($data['items'] ?? []) }} line(s) · {{ $data['employee_name'] ?? '—' }} · into {{ $data['warehouse_name'] ?? '—' }}@if (! empty($data['stock_adjustment_number'])) · {{ $data['stock_adjustment_number'] }}@endif</div>
+                </div>
+            @endforeach
+            @break
     @endswitch
 
     @if ($ticket->type !== TicketType::StockAdjustment && $items->count() > $shown)

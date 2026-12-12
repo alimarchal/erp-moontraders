@@ -23,6 +23,7 @@
             <tr><td><span class="en">Stock Adjustment</span></td><td>ایڈجسٹمنٹ بن کر پوسٹ ہوتی ہے: اسٹاک اور جرنل انٹری</td></tr>
             <tr><td><span class="en">Supplier Ledger / Claim Entry</span></td><td>صرف اندراج بنتا ہے، پوسٹ نہیں ہوتا</td></tr>
             <tr><td><span class="en">New Customer</span></td><td>کسٹمر بن جاتا ہے</td></tr>
+            <tr><td><span class="en">Goods Taken Back from Shop</span></td><td>مال گودام میں واپس آ جاتا ہے، دکان کا بقایا اتنا کم ہو جاتا ہے اور جرنل انٹری بنتی ہے</td></tr>
             <tr><td><span class="en">Shop Balance Transfer</span></td><td>دکان کا بقایا ایک سیلز مین کے کھاتے سے دوسرے کے کھاتے میں منتقل ہو جاتا ہے</td></tr>
         </tbody>
     </table>
@@ -55,6 +56,16 @@
         <li>ہر منتقلی کا نمبر (<span class="en">CBT-…</span>) بنتا ہے اور دونوں کھاتوں کی اسٹیٹمنٹ میں وجہ کے ساتھ درج ہوتی ہے۔ پوری فہرست <span class="en">Settings › Balance Transfers</span> میں ہے۔</li>
     </ul>
 </section>
+<section data-topic="goods-return">
+    <h2>دکان سے مال واپس لینا</h2>
+    <ul>
+        <li>جب دکاندار پیسے نہ دے اور ادھار پر دیا ہوا مال واپس لیا جائے۔ پہلے سیلز مین چنیں، پھر دکان (صرف وہ دکانیں آتی ہیں جن کا اس سیلز مین پر بقایا ہے) اور وہ گودام جس میں مال واپس جائے گا۔</li>
+        <li>ہر لائن میں پروڈکٹ، بیچ اور مقدار لکھیں۔ <span class="en">Rate</span> خود بیچ کی فروخت کی قیمت سے آتا ہے؛ ضرورت ہو تو بدل سکتے ہیں۔ مقدار × ریٹ جتنی رقم دکان کے کھاتے سے کم ہوتی ہے۔</li>
+        <li>اگر مال کی قیمت دکان کے بقایا سے زیادہ ہو تو ٹکٹ نہیں بنتا۔ منظوری پر بقایا دوبارہ چیک ہوتا ہے۔</li>
+        <li>منظوری پر اسٹاک ایڈجسٹمنٹ بن کر پوسٹ ہوتی ہے: مال بیچ کی لاگت پر گودام میں آتا ہے، <span class="en">Stock In Hand</span> بڑھتا اور <span class="en">Cost of Goods Sold</span> کم ہوتا ہے، <span class="en">Sales</span> اور <span class="en">Debtors</span> مال کی رقم جتنے کم ہوتے ہیں، اور دکان کی اسٹیٹمنٹ میں <span class="en">return credit</span> درج ہوتا ہے۔</li>
+        <li>یہی کام <span class="en">Stock Adjustments › Goods taken back</span> سے بھی ہو سکتا ہے۔</li>
+    </ul>
+</section>
 <section data-topic="status">
     <h2>ٹکٹ کی حالت (ٹیبز)</h2>
     <ul>
@@ -72,7 +83,7 @@
     <h2>ایڈمن کے لیے: منظوری یا رد</h2>
     <ol>
         <li>ٹکٹ کھولیں؛ پرانی اور نئی قیمت، فرق، بیچز اور وجہ ایک ہی صفحے پر ہیں۔</li>
-        <li><span class="en">Approve</span> دبائیں اور تصدیق کریں۔ اسٹاک ایڈجسٹمنٹ اور بقایا منتقلی پر اپنا پاس ورڈ بھی لکھنا ہوتا ہے۔</li>
+        <li><span class="en">Approve</span> دبائیں اور تصدیق کریں۔ اسٹاک ایڈجسٹمنٹ، مال کی واپسی اور بقایا منتقلی پر اپنا پاس ورڈ بھی لکھنا ہوتا ہے۔</li>
         <li>مسترد کرنے کے لیے وجہ لکھ کر <span class="en">Reject</span> دبائیں۔</li>
     </ol>
     <div class="note">اگر منظوری ممکن نہ ہو تو وجہ لکھی آتی ہے اور ٹکٹ <span class="en">Pending</span> ہی رہتا ہے؛ کچھ نہیں بدلتا۔</div>

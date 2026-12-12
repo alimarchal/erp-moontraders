@@ -134,6 +134,7 @@ class TicketService
                     TicketType::ClaimEntry => $created = $this->applyClaimEntry($item),
                     TicketType::NewCustomer => $created = $this->applyNewCustomer($item),
                     TicketType::BalanceTransfer => $created = $this->applyBalanceTransfer($item, $admin, $ticket),
+                    TicketType::GoodsReturn => $created = $this->applyGoodsReturn($item, $admin, $ticket),
                 };
             }
 
@@ -197,6 +198,10 @@ class TicketService
             return Employee::whereKey($data['transfer']['from_employee_id'])->value('supplier_id');
         }
 
+        if ($type === TicketType::GoodsReturn) {
+            return Employee::whereKey($data['goods_return']['employee_id'])->value('supplier_id');
+        }
+
         $productId = $data['items'][0]['product_id'] ?? null;
 
         return $productId ? Product::whereKey($productId)->value('supplier_id') : null;
@@ -216,6 +221,7 @@ class TicketService
             TicketType::NewCustomer => $ticket->items()->create(['payload' => $this->customerPayload($ticket, $user, $data['data'], $keptCustomer)]),
             TicketType::LedgerEntry, TicketType::ClaimEntry => $ticket->items()->create(['payload' => TicketEntryForms::normalize($ticket->type, $data['data'])]),
             TicketType::BalanceTransfer => $ticket->items()->create(['payload' => $this->transferPayload($data['transfer'])]),
+            TicketType::GoodsReturn => $ticket->items()->create(['payload' => $this->goodsReturnPayload($data['goods_return'], $user)]),
             TicketType::PriceUpdate => collect($data['items'])->each(fn (array $row) => $this->createPriceItem($ticket, $row)),
             TicketType::ReactivateSku => collect($data['items'])->each(function (array $row) use ($ticket) {
                 $product = Product::findOrFail($row['product_id']);
@@ -255,6 +261,76 @@ class TicketService
             'reason' => trim((string) $transfer['reason']),
             'balance_at_submit' => app(CustomerBalanceTransferService::class)->balance((int) $customer->id, (int) $transfer['from_employee_id']),
         ];
+    }
+
+    /**
+     * The goods return as asked, with the names, the rates and the shop's balance at that moment, so the ticket
+     * still reads correctly later. Costs are not stored: they are read again from stock when it is approved.
+     *
+     * @param  array<string, mixed>  $goods
+     * @return array<string, mixed>
+     */
+    private function goodsReturnPayload(array $goods, User $user): array
+    {
+        $checked = app(GoodsReturnService::class)->check($goods, $user);
+        $products = Product::whereIn('id', collect($checked['lines'])->pluck('product_id'))->get(['id', 'product_code', 'product_name'])->keyBy('id');
+        $batches = DB::table('stock_batches')->whereIn('id', collect($checked['lines'])->pluck('stock_batch_id'))->pluck('batch_code', 'id');
+        $customer = Customer::findOrFail($checked['customer_id']);
+
+        return [
+            'adjustment_date' => $checked['adjustment_date'],
+            'warehouse_id' => (int) $checked['warehouse_id'],
+            'warehouse_name' => DB::table('warehouses')->where('id', $checked['warehouse_id'])->value('warehouse_name'),
+            'customer_id' => (int) $customer->id,
+            'customer_code' => $customer->customer_code,
+            'customer_name' => $customer->customer_name,
+            'employee_id' => (int) $checked['employee_id'],
+            'employee_name' => Employee::whereKey($checked['employee_id'])->value('name'),
+            'reason' => trim((string) $checked['reason']),
+            'notes' => $checked['notes'] ?? null,
+            'items' => collect($checked['lines'])->map(fn (array $line) => [
+                'product_id' => $line['product_id'],
+                'product_code' => $products[$line['product_id']]->product_code ?? null,
+                'product_name' => $products[$line['product_id']]->product_name ?? null,
+                'stock_batch_id' => $line['stock_batch_id'],
+                'batch_code' => $batches[$line['stock_batch_id']] ?? null,
+                'quantity' => (float) $line['adjustment_quantity'],
+                'rate' => (float) $line['sale_rate'],
+                'value' => round((float) $line['adjustment_quantity'] * (float) $line['sale_rate'], 2),
+            ])->values()->all(),
+            'sale_value' => $checked['sale_value'],
+            'balance_at_submit' => app(CustomerBalanceTransferService::class)->balance((int) $customer->id, (int) $checked['employee_id']),
+        ];
+    }
+
+    /**
+     * Creates the goods return adjustment and posts it now, checked against the stock and the balance of this moment.
+     *
+     * @throws ValidationException when the goods are now worth more than the shop owes, or posting fails
+     */
+    private function applyGoodsReturn(TicketItem $item, User $admin, Ticket $ticket): string
+    {
+        $data = $item->payload;
+
+        $adjustment = app(GoodsReturnService::class)->draft([
+            'adjustment_date' => $data['adjustment_date'],
+            'warehouse_id' => $data['warehouse_id'],
+            'customer_id' => $data['customer_id'],
+            'employee_id' => $data['employee_id'],
+            'reason' => $data['reason'],
+            'notes' => trim(($data['notes'] ? $data['notes'].' — ' : '')."From ticket {$ticket->ticket_number}"),
+            'items' => collect($data['items'])->map(fn (array $line) => Arr::only($line, ['product_id', 'stock_batch_id', 'quantity', 'rate']))->all(),
+        ], $admin);
+
+        $result = app(StockAdjustmentService::class)->postAdjustment($adjustment);
+
+        if (! $result['success']) {
+            throw ValidationException::withMessages(['goods_return' => $result['message']]);
+        }
+
+        $item->update(['payload' => $data + ['stock_adjustment_id' => $adjustment->id, 'stock_adjustment_number' => $adjustment->adjustment_number]]);
+
+        return "Goods return {$adjustment->adjustment_number} created and posted: Rs ".number_format((float) $adjustment->sale_value, 2)." credited to {$data['customer_name']} on {$data['employee_name']}'s account.";
     }
 
     /**

@@ -84,6 +84,17 @@ class TicketSubmitted extends Notification
                 $item->payload['customer_name'] ?? '—', $item->payload['from_employee_name'] ?? '—', $item->payload['to_employee_name'] ?? '—',
                 $item->payload['reason'] ?? '', $this->money($item->payload['balance_at_submit'] ?? null)
             ))->all(),
+            TicketType::GoodsReturn => $ticket->items->flatMap(fn (TicketItem $item) => [
+                sprintf(
+                    '• Take goods back from shop **%s** (%s\'s account, owes %s) into warehouse **%s** — reason: %s',
+                    $item->payload['customer_name'] ?? '—', $item->payload['employee_name'] ?? '—', $this->money($item->payload['balance_at_submit'] ?? null),
+                    $item->payload['warehouse_name'] ?? '—', $item->payload['reason'] ?? ''
+                ),
+                ...collect($item->payload['items'] ?? [])->map(fn (array $line) => sprintf(
+                    '  – %s (batch %s): %s × %s = %s', $line['product_name'] ?? '—', $line['batch_code'] ?? '—', $this->qty($line['quantity'] ?? 0), $this->money($line['rate'] ?? 0), $this->money($line['value'] ?? 0)
+                ))->all(),
+                '  **Shop credited: '.$this->money($item->payload['sale_value'] ?? 0).'** — approving creates and posts the goods return.',
+            ])->all(),
         };
     }
 

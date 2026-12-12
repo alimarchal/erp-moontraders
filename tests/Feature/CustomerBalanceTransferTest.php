@@ -79,7 +79,7 @@ it('moves exactly the amount for a partial transfer and leaves the general ledge
         ->and((float) $transfer->from_balance_before)->toBe(100000.0)
         ->and($transfer->is_full_balance)->toBeFalse()
         ->and($transfer->outTransaction->credit)->toEqual('30000.00')
-        ->and($transfer->outTransaction->transaction_type)->toBe('adjustment')
+        ->and($transfer->outTransaction->transaction_type)->toBe('balance_transfer')
         ->and($transfer->outTransaction->description)->toContain('Adeel Awan')->toContain('Route split')
         ->and($transfer->inTransaction->debit)->toEqual('30000.00')
         ->and($transfer->inTransaction->description)->toContain('Shayan Shah')->toContain('Route split')

@@ -180,6 +180,8 @@
                             <th style="width: 80px;">Customers Owing</th>
                             <th style="width: 110px;">Credit Sales</th>
                             <th style="width: 110px;">Recoveries</th>
+                            <th style="width: 110px;" title="Shop balances moved to this salesman from another. Not a sale.">Transferred In</th>
+                            <th style="width: 110px;" title="Shop balances moved from this salesman to another. Not a recovery, so no cash.">Transferred Out</th>
                             <th style="width: 110px;">Outstanding</th>
                             <th style="width: 110px;">60+ Days</th>
                             <th style="width: 90px;">Last Recovery</th>
@@ -196,6 +198,8 @@
                                 <td class="text-center">{{ number_format($row->customers) }}</td>
                                 <td class="text-right font-mono">{{ number_format($row->credit_sales, 2) }}</td>
                                 <td class="text-right font-mono">{{ number_format($row->recoveries, 2) }}</td>
+                                <td class="text-right font-mono">{{ $row->transferred_in ? number_format($row->transferred_in, 2) : '-' }}</td>
+                                <td class="text-right font-mono">{{ $row->transferred_out ? number_format($row->transferred_out, 2) : '-' }}</td>
                                 <td class="text-right font-mono font-bold">{{ number_format($row->balance, 2) }}</td>
                                 <td class="text-right font-mono">
                                     @if ($row->overdue > 0)
@@ -208,7 +212,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" class="text-center py-4 text-gray-500">No salesman credit found.</td>
+                                <td colspan="11" class="text-center py-4 text-gray-500">No salesman credit found.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -218,6 +222,8 @@
                             <td class="text-center px-2 py-1">{{ number_format($salesmen->sum('customers')) }}</td>
                             <td class="text-right font-mono px-2 py-1">{{ number_format($salesmen->sum('credit_sales'), 2) }}</td>
                             <td class="text-right font-mono px-2 py-1">{{ number_format($salesmen->sum('recoveries'), 2) }}</td>
+                            <td class="text-right font-mono px-2 py-1">{{ number_format($salesmen->sum('transferred_in'), 2) }}</td>
+                            <td class="text-right font-mono px-2 py-1">{{ number_format($salesmen->sum('transferred_out'), 2) }}</td>
                             <td class="text-right font-mono px-2 py-1">{{ number_format($salesmen->sum('balance'), 2) }}</td>
                             <td class="text-right font-mono px-2 py-1">{{ number_format($salesmen->sum('overdue'), 2) }}</td>
                             <td></td>

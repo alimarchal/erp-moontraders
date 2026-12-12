@@ -150,8 +150,8 @@
 
         <section class="ak-kpis no-print" aria-label="Totals" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr))">
             <div class="ak-kpi"><span class="ak-kpi-body"><span class="ak-kpi-label">Accounts</span><span class="ak-kpi-value">{{ number_format($accounts->total()) }}</span><span class="ak-kpi-hint">{{ $filters ? 'matching the filters' : 'every salesman account' }}</span></span></div>
-            <div class="ak-kpi"><span class="ak-kpi-body"><span class="ak-kpi-label">Debit (sales)</span><span class="ak-kpi-value">{{ number_format($totals['debits'], 2) }}</span><span class="ak-kpi-hint">{{ $isPeriod ? 'in the period' : 'all time' }}</span></span></div>
-            <div class="ak-kpi"><span class="ak-kpi-body"><span class="ak-kpi-label">Credit (recoveries)</span><span class="ak-kpi-value">{{ number_format($totals['credits'], 2) }}</span><span class="ak-kpi-hint">{{ $isPeriod ? 'in the period' : 'all time' }}</span></span></div>
+            <div class="ak-kpi"><span class="ak-kpi-body"><span class="ak-kpi-label">Debit (sales)</span><span class="ak-kpi-value">{{ number_format($totals['debits'], 2) }}</span><span class="ak-kpi-hint">{{ $isPeriod ? 'in the period' : 'all time' }}{{ $totals['transferred_in'] > 0 ? ' · + '.number_format($totals['transferred_in'], 2).' transferred in' : '' }}</span></span></div>
+            <div class="ak-kpi"><span class="ak-kpi-body"><span class="ak-kpi-label">Credit (recoveries)</span><span class="ak-kpi-value">{{ number_format($totals['credits'], 2) }}</span><span class="ak-kpi-hint">{{ $isPeriod ? 'in the period' : 'all time' }}{{ $totals['transferred_out'] > 0 ? ' · + '.number_format($totals['transferred_out'], 2).' transferred out' : '' }}</span></span></div>
             <div class="ak-kpi"><span class="ak-kpi-body"><span class="ak-kpi-label">{{ $balanceLabel }}</span><span class="ak-kpi-value {{ $totals['balance'] > 0 ? 'cs-due' : '' }}">{{ number_format($totals['balance'], 2) }}</span><span class="ak-kpi-hint">debit − credit</span></span></div>
         </section>
 

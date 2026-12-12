@@ -113,9 +113,21 @@ class CreditorsLedgerController extends Controller implements HasMiddleware
                 $applyAllFilters($q);
             }], 'debit')
             ->withSum(['ledgerEntries as credit_sales' => function ($q) use ($applyAllFilters) {
-                $q->where('transaction_type', '!=', 'opening_balance');
+                $q->whereNotIn('transaction_type', ['opening_balance', 'balance_transfer']);
                 $applyAllFilters($q);
             }], 'debit')
+            ->withSum(['ledgerEntries as recoveries' => function ($q) use ($applyAllFilters) {
+                $q->where('transaction_type', '!=', 'balance_transfer');
+                $applyAllFilters($q);
+            }], 'credit')
+            ->withSum(['ledgerEntries as transferred_in' => function ($q) use ($applyAllFilters) {
+                $q->where('transaction_type', 'balance_transfer');
+                $applyAllFilters($q);
+            }], 'debit')
+            ->withSum(['ledgerEntries as transferred_out' => function ($q) use ($applyAllFilters) {
+                $q->where('transaction_type', 'balance_transfer');
+                $applyAllFilters($q);
+            }], 'credit')
             ->withSum(['ledgerEntries as total_debits' => $applyAllFilters], 'debit')
             ->withSum(['ledgerEntries as total_credits' => $applyAllFilters], 'credit');
 
@@ -206,7 +218,7 @@ class CreditorsLedgerController extends Controller implements HasMiddleware
         $direction = str_starts_with($sort, '-') ? 'desc' : 'asc';
         $column = ltrim($sort, '-');
 
-        if (in_array($column, ['customer_name', 'customer_code', 'city', 'total_debits', 'total_credits', 'opening_balance', 'credit_sales', 'ledger_entries_count'])) {
+        if (in_array($column, ['customer_name', 'customer_code', 'city', 'total_debits', 'total_credits', 'opening_balance', 'credit_sales', 'recoveries', 'ledger_entries_count'])) {
             $customersQuery->orderBy($column, $direction);
         } elseif ($column === 'balance') {
             // Cross-DB: use subquery in ORDER BY instead of alias
@@ -228,6 +240,9 @@ class CreditorsLedgerController extends Controller implements HasMiddleware
             $customers = $customersQuery->paginate((int) $perPage)->withQueryString();
         }
 
+        // Balance moved between salesmen of the shop: in minus out (nil when both salesmen are listed).
+        $customers->getCollection()->each(fn (Customer $customer) => $customer->transferred = round((float) $customer->transferred_in - (float) $customer->transferred_out, 2));
+
         // Calculate totals from customer_employee_account_transactions (scoped same as main query)
         $totalsQuery = DB::table('customer_employee_account_transactions as ceat')
             ->join('customer_employee_accounts as cea', 'ceat.customer_employee_account_id', '=', 'cea.id')
@@ -248,7 +263,9 @@ class CreditorsLedgerController extends Controller implements HasMiddleware
 
         $totals = $totalsQuery
             ->selectRaw('SUM(CASE WHEN ceat.transaction_type = ? THEN ceat.debit ELSE 0 END) as total_opening_balance', ['opening_balance'])
-            ->selectRaw('SUM(CASE WHEN ceat.transaction_type != ? THEN ceat.debit ELSE 0 END) as total_credit_sales', ['opening_balance'])
+            ->selectRaw('SUM(CASE WHEN ceat.transaction_type NOT IN (?, ?) THEN ceat.debit ELSE 0 END) as total_credit_sales', ['opening_balance', 'balance_transfer'])
+            ->selectRaw('SUM(CASE WHEN ceat.transaction_type != ? THEN ceat.credit ELSE 0 END) as total_recoveries', ['balance_transfer'])
+            ->selectRaw('SUM(CASE WHEN ceat.transaction_type = ? THEN ceat.debit - ceat.credit ELSE 0 END) as total_transferred', ['balance_transfer'])
             ->selectRaw('SUM(ceat.debit) as total_debits, SUM(ceat.credit) as total_credits')
             ->first();
 
@@ -530,6 +547,8 @@ class CreditorsLedgerController extends Controller implements HasMiddleware
                 'customers' => $owing->count(),
                 'credit_sales' => (float) $rows->sum('credit_sales'),
                 'recoveries' => (float) $rows->sum('recoveries'),
+                'transferred_in' => (float) $rows->sum('transferred_in'),
+                'transferred_out' => (float) $rows->sum('transferred_out'),
                 'balance' => (float) $rows->sum('balance'),
                 'overdue' => round((float) $overdue->sum(fn ($row) => $row->buckets[2] + $row->buckets[3]), 2),
                 'overdue_customers' => $overdue->count(),
@@ -711,16 +730,20 @@ class CreditorsLedgerController extends Controller implements HasMiddleware
             ->when($employeeId, fn ($q) => $q->where('cea.employee_id', $employeeId))
             ->select('cea.id as account_id', 'cea.customer_id', 'c.customer_code', 'c.customer_name', 'c.city', 'cea.employee_id', 'e.name as salesman', 'e.supplier_id', 's.supplier_name as supplier')
             ->selectRaw("{$balance} as balance")
-            ->selectRaw("COALESCE(SUM(CASE WHEN ceat.transaction_type <> 'opening_balance' THEN ceat.debit ELSE 0 END), 0) as credit_sales")
-            ->selectRaw('COALESCE(SUM(ceat.credit), 0) as recoveries')
-            ->selectRaw('MAX(CASE WHEN ceat.credit > 0 THEN ceat.transaction_date END) as last_recovery')
-            ->selectRaw('MAX(CASE WHEN ceat.debit > 0 THEN ceat.transaction_date END) as last_credit_sale')
+            ->selectRaw("COALESCE(SUM(CASE WHEN ceat.transaction_type NOT IN ('opening_balance', 'balance_transfer') THEN ceat.debit ELSE 0 END), 0) as credit_sales")
+            ->selectRaw("COALESCE(SUM(CASE WHEN ceat.transaction_type <> 'balance_transfer' THEN ceat.credit ELSE 0 END), 0) as recoveries")
+            ->selectRaw("COALESCE(SUM(CASE WHEN ceat.transaction_type = 'balance_transfer' THEN ceat.debit ELSE 0 END), 0) as transferred_in")
+            ->selectRaw("COALESCE(SUM(CASE WHEN ceat.transaction_type = 'balance_transfer' THEN ceat.credit ELSE 0 END), 0) as transferred_out")
+            ->selectRaw("MAX(CASE WHEN ceat.credit > 0 AND ceat.transaction_type <> 'balance_transfer' THEN ceat.transaction_date END) as last_recovery")
+            ->selectRaw("MAX(CASE WHEN ceat.debit > 0 AND ceat.transaction_type <> 'balance_transfer' THEN ceat.transaction_date END) as last_credit_sale")
             ->groupBy('cea.id', 'cea.customer_id', 'c.customer_code', 'c.customer_name', 'c.city', 'cea.employee_id', 'e.name', 'e.supplier_id', 's.supplier_name')
             ->get()
             ->map(function ($row) {
                 $row->balance = round((float) $row->balance, 2);
                 $row->credit_sales = (float) $row->credit_sales;
                 $row->recoveries = (float) $row->recoveries;
+                $row->transferred_in = (float) $row->transferred_in;
+                $row->transferred_out = (float) $row->transferred_out;
 
                 return $row;
             });

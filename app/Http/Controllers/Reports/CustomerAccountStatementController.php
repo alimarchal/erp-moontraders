@@ -116,10 +116,14 @@ class CustomerAccountStatementController extends Controller implements HasMiddle
             ->whereIn('customer_employee_account_id', $filteredAccountIds)
             ->where($applyTransactionFilters)
             ->selectRaw('COALESCE(SUM(debit), 0) as debits, COALESCE(SUM(credit), 0) as credits')
+            ->selectRaw("COALESCE(SUM(CASE WHEN transaction_type = 'balance_transfer' THEN debit ELSE 0 END), 0) as transferred_in")
+            ->selectRaw("COALESCE(SUM(CASE WHEN transaction_type = 'balance_transfer' THEN credit ELSE 0 END), 0) as transferred_out")
             ->first();
         $totals = [
-            'debits' => (float) $totalsRow->debits,
-            'credits' => (float) $totalsRow->credits,
+            'debits' => (float) $totalsRow->debits - (float) $totalsRow->transferred_in,
+            'credits' => (float) $totalsRow->credits - (float) $totalsRow->transferred_out,
+            'transferred_in' => (float) $totalsRow->transferred_in,
+            'transferred_out' => (float) $totalsRow->transferred_out,
             'balance' => (float) $totalsRow->debits - (float) $totalsRow->credits,
         ];
 
@@ -230,7 +234,7 @@ class CustomerAccountStatementController extends Controller implements HasMiddle
         };
 
         $entriesQuery = $customerEmployeeAccount->transactions()
-            ->with(['salesSettlement', 'bankAccount'])
+            ->with(['salesSettlement', 'bankAccount', 'transferOut.toEmployee:id,name', 'transferIn.fromEmployee:id,name'])
             ->where($applyFilters)
             ->orderBy('transaction_date')
             ->orderBy('id');
@@ -251,12 +255,16 @@ class CustomerAccountStatementController extends Controller implements HasMiddle
         $totalsQuery = $customerEmployeeAccount->transactions()
             ->where($applyFilters)
             ->selectRaw('COALESCE(SUM(debit), 0) as total_debits, COALESCE(SUM(credit), 0) as total_credits')
+            ->selectRaw("COALESCE(SUM(CASE WHEN transaction_type = 'balance_transfer' THEN debit ELSE 0 END), 0) as transferred_in")
+            ->selectRaw("COALESCE(SUM(CASE WHEN transaction_type = 'balance_transfer' THEN credit ELSE 0 END), 0) as transferred_out")
             ->first();
 
         $summary = [
             'opening_balance' => $openingBalance,
             'total_debits' => (float) ($totalsQuery->total_debits ?? 0),
             'total_credits' => (float) ($totalsQuery->total_credits ?? 0),
+            'transferred_in' => (float) ($totalsQuery->transferred_in ?? 0),
+            'transferred_out' => (float) ($totalsQuery->transferred_out ?? 0),
             'closing_balance' => $openingBalance + (float) ($totalsQuery->total_debits ?? 0) - (float) ($totalsQuery->total_credits ?? 0),
         ];
 

@@ -25,6 +25,8 @@ class CustomerBalanceTransferService
     /** Balances are kept to the paisa; anything smaller is rounding noise. */
     private const TOLERANCE = 0.005;
 
+    public function __construct(private CustomerCreditAging $aging) {}
+
     /**
      * @param  float|null  $amount  null moves the whole balance as it stands now
      *
@@ -74,6 +76,7 @@ class CustomerBalanceTransferService
             }
 
             $toAccount = $this->receivingAccount($customer->id, $to->id, $user);
+            $agingParts = $this->oldestUnpaid($fromAccount->id, $moving);
 
             $transfer = CustomerBalanceTransfer::create([
                 'transfer_date' => now()->toDateString(),
@@ -86,6 +89,7 @@ class CustomerBalanceTransferService
                 'is_full_balance' => $amount === null || abs($moving - $balance) <= self::TOLERANCE,
                 'from_balance_before' => $balance,
                 'reason' => $reason,
+                'aging_parts' => $agingParts,
                 'ticket_id' => $ticket?->id,
                 'created_by' => $user->id,
             ]);
@@ -173,6 +177,33 @@ class CustomerBalanceTransferService
     }
 
     /**
+     * The oldest unpaid part of the debt on the old account, up to the amount moved: recoveries pay the
+     * oldest sales first, so that is the part leaving it. Each part keeps its sale date for credit aging.
+     *
+     * @return array<int, array{date: string, amount: float}> oldest first
+     */
+    private function oldestUnpaid(int $accountId, float $amount): array
+    {
+        $parts = [];
+        $left = round($amount, 2);
+
+        foreach (array_reverse($this->aging->unpaidPieces($accountId)) as $piece) {
+            if ($left <= self::TOLERANCE) {
+                break;
+            }
+            $take = round(min($piece['amount'], $left), 2);
+            $left = round($left - $take, 2);
+            $parts[] = ['date' => $piece['date'], 'amount' => $take];
+        }
+
+        if ($left > self::TOLERANCE) {
+            $parts[] = ['date' => $parts[0]['date'] ?? now()->toDateString(), 'amount' => $left];
+        }
+
+        return $parts;
+    }
+
+    /**
      * The new salesman's account with the shop: opened when there is none, and reopened when an old one
      * was closed or deleted (the shop and salesman pair is unique, so a second account cannot be opened).
      */
@@ -211,7 +242,7 @@ class CustomerBalanceTransferService
         return CustomerEmployeeAccountTransaction::create([
             'customer_employee_account_id' => $account->id,
             'transaction_date' => now()->toDateString(),
-            'transaction_type' => 'adjustment',
+            'transaction_type' => 'balance_transfer',
             'reference_number' => $reference,
             'description' => $description,
             'debit' => $debit,

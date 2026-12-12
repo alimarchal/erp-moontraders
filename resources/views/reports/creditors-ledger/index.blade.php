@@ -289,7 +289,7 @@
                     <option value="-customer_name" {{ request('sort')==='-customer_name' ? 'selected' : '' }}>Name (Z-A)</option>
                     <option value="-opening_balance" {{ request('sort')==='-opening_balance' ? 'selected' : '' }}>Opening Bal. (High)</option>
                     <option value="-credit_sales" {{ request('sort')==='-credit_sales' ? 'selected' : '' }}>Credit Sales (High)</option>
-                    <option value="-total_credits" {{ request('sort')==='-total_credits' ? 'selected' : '' }}>Recoveries (High)</option>
+                    <option value="-recoveries" {{ request('sort')==='-recoveries' ? 'selected' : '' }}>Recoveries (High)</option>
                     <option value="-ledger_entries_count" {{ request('sort')==='-ledger_entries_count' ? 'selected' : '' }}>Transactions (Most)</option>
                 </select>
             </div>
@@ -311,26 +311,30 @@
 
     {{-- Summary Cards --}}
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 mt-4 no-print">
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-6">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
             <div class="bg-white rounded-lg shadow p-4 border-l-4 border-gray-500">
                 <div class="text-sm text-gray-500">Opening Bal.</div>
-                <div class="text-2xl font-bold text-gray-700">{{ number_format($totals->total_opening_balance ?? 0, 2) }}</div>
+                <div class="text-xl font-bold tabular-nums break-all text-gray-700">{{ number_format($totals->total_opening_balance ?? 0, 2) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-4 border-l-4 border-blue-500">
                 <div class="text-sm text-gray-500">Credit Sales</div>
-                <div class="text-2xl font-bold text-blue-700">{{ number_format($totals->total_credit_sales ?? 0, 2) }}</div>
+                <div class="text-xl font-bold tabular-nums break-all text-blue-700">{{ number_format($totals->total_credit_sales ?? 0, 2) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-4 border-l-4 border-green-500">
                 <div class="text-sm text-gray-500">Recoveries</div>
-                <div class="text-2xl font-bold text-green-700">{{ number_format($totals->total_credits ?? 0, 2) }}</div>
+                <div class="text-xl font-bold tabular-nums break-all text-green-700">{{ number_format($totals->total_recoveries ?? 0, 2) }}</div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-4 border-l-4 border-amber-500" title="Balance moved between salesmen. Not a sale or a recovery, so the day's cash never includes it.">
+                <div class="text-sm text-gray-500">Transferred (net)</div>
+                <div class="text-xl font-bold tabular-nums break-all text-amber-700">{{ number_format($totals->total_transferred ?? 0, 2) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-4 border-l-4 border-orange-500">
                 <div class="text-sm text-gray-500">Closing Bal.</div>
-                <div class="text-2xl font-bold text-orange-700">{{ number_format(($totals->total_debits ?? 0) - ($totals->total_credits ?? 0), 2) }}</div>
+                <div class="text-xl font-bold tabular-nums break-all text-orange-700">{{ number_format(($totals->total_debits ?? 0) - ($totals->total_credits ?? 0), 2) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-4 border-l-4 border-purple-500">
                 <div class="text-sm text-gray-500">Total Customers</div>
-                <div class="text-2xl font-bold text-purple-700">{{ $customers->total() }}</div>
+                <div class="text-xl font-bold tabular-nums break-all text-purple-700">{{ $customers->total() }}</div>
             </div>
         </div>
     </div>
@@ -373,6 +377,7 @@
                             <th style="width: 95px;">Opening Bal.</th>
                             <th style="width: 95px;">Credit Sales</th>
                             <th style="width: 95px;">Recoveries</th>
+                            <th style="width: 95px;" title="Balance moved between salesmen (in minus out). Not a sale or a recovery.">Transferred</th>
                             <th style="width: 95px;">Closing Bal.</th>
                             <th style="width: 50px;">Txns</th>
                             <th style="width: 60px;" class="no-print">Actions</th>
@@ -407,7 +412,10 @@
                                     {{ number_format($customer->credit_sales ?? 0, 2) }}
                                 </td>
                                 <td class="text-right font-mono" style="vertical-align: middle;">
-                                    {{ number_format($customer->total_credits ?? 0, 2) }}
+                                    {{ number_format($customer->recoveries ?? 0, 2) }}
+                                </td>
+                                <td class="text-right font-mono" style="vertical-align: middle;">
+                                    {{ $customer->transferred_in || $customer->transferred_out ? number_format($customer->transferred, 2) : '-' }}
                                 </td>
                                 <td class="text-right font-mono font-bold" style="vertical-align: middle;">
                                     {{ number_format($closingBalance, 2) }}
@@ -430,7 +438,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="10" class="text-center py-4 text-gray-500">No creditors found.</td>
+                                <td colspan="11" class="text-center py-4 text-gray-500">No creditors found.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -444,7 +452,10 @@
                                 {{ number_format($customers->sum('credit_sales'), 2) }}
                             </td>
                             <td class="text-right font-mono px-2 py-1">
-                                {{ number_format($customers->sum('total_credits'), 2) }}
+                                {{ number_format($customers->sum('recoveries'), 2) }}
+                            </td>
+                            <td class="text-right font-mono px-2 py-1">
+                                {{ number_format($customers->sum('transferred'), 2) }}
                             </td>
                             <td class="text-right font-mono px-2 py-1">
                                 {{ number_format($customers->sum('total_debits') - $customers->sum('total_credits'), 2) }}

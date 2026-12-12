@@ -90,10 +90,114 @@ class CustomerCreditAging
      */
     private function creditSales(array $accountIds, string $asOfDate): Collection
     {
-        return collect($accountIds)
+        $received = $this->accountsWithTransfersIn($accountIds, $asOfDate);
+
+        $sales = collect(array_diff($accountIds, $received))
             ->chunk(1000)
-            ->flatMap(fn (Collection $ids) => $this->unpaidSalesQuery($ids->all(), $asOfDate)->get())
+            ->flatMap(fn (Collection $ids) => $this->unpaidSalesQuery($ids->values()->all(), $asOfDate)->get())
             ->groupBy('customer_employee_account_id');
+
+        foreach ($this->unpaidPiecesFor($received, $asOfDate) as $accountId => $pieces) {
+            $sales->put($accountId, collect($pieces)->map(fn (array $piece) => (object) [
+                'customer_employee_account_id' => $accountId,
+                'transaction_date' => $piece['date'],
+                'debit' => $piece['amount'],
+            ]));
+        }
+
+        return $sales;
+    }
+
+    /**
+     * The unpaid debt an account's balance is made of, newest first, each part with the date of the
+     * sale it comes from. A balance received by transfer counts with the dates of the sales it was moved
+     * from, so the oldest part is paid first wherever it now sits.
+     *
+     * @return array<int, array{date: string, amount: float}>
+     */
+    public function unpaidPieces(int $accountId, ?string $asOfDate = null): array
+    {
+        return $this->unpaidPiecesFor([$accountId], $asOfDate ?? now()->toDateString())[$accountId] ?? [];
+    }
+
+    /**
+     * Accounts that have received a balance by transfer: their debt is aged from the moved sale dates.
+     *
+     * @param  array<int, int>  $accountIds
+     * @return array<int, int>
+     */
+    private function accountsWithTransfersIn(array $accountIds, string $asOfDate): array
+    {
+        return collect($accountIds)->chunk(1000)->flatMap(fn (Collection $ids) => DB::table('customer_employee_account_transactions')
+            ->whereIn('customer_employee_account_id', $ids->values()->all())
+            ->where('transaction_type', 'balance_transfer')
+            ->where('debit', '>', 0)
+            ->whereNull('deleted_at')
+            ->where('transaction_date', '<=', $asOfDate)
+            ->distinct()
+            ->pluck('customer_employee_account_id'))
+            ->map(fn ($id) => (int) $id)->unique()->values()->all();
+    }
+
+    /**
+     * The whole ledger of these (few) accounts, read in PHP: each sale, each transferred-in part at its own
+     * sale date, filled newest first until the balance is covered.
+     *
+     * @param  array<int, int>  $accountIds
+     * @return array<int, array<int, array{date: string, amount: float}>>
+     */
+    private function unpaidPiecesFor(array $accountIds, string $asOfDate): array
+    {
+        if ($accountIds === []) {
+            return [];
+        }
+
+        $rows = DB::table('customer_employee_account_transactions')
+            ->whereIn('customer_employee_account_id', $accountIds)
+            ->whereNull('deleted_at')
+            ->where('transaction_date', '<=', $asOfDate)
+            ->orderBy('id')
+            ->get(['id', 'customer_employee_account_id', 'transaction_date', 'transaction_type', 'debit', 'credit', 'reverses_transaction_id']);
+
+        $reversed = $rows->whereNotNull('reverses_transaction_id')->pluck('reverses_transaction_id')->map(fn ($id) => (int) $id)->flip();
+        $parts = DB::table('customer_balance_transfers')
+            ->whereIn('in_transaction_id', $rows->where('transaction_type', 'balance_transfer')->pluck('id')->all())
+            ->pluck('aging_parts', 'in_transaction_id');
+
+        $result = [];
+
+        foreach ($rows->groupBy('customer_employee_account_id') as $accountId => $ledger) {
+            $left = round((float) $ledger->sum(fn ($row) => (float) $row->debit - (float) $row->credit), 2);
+            $pieces = [];
+
+            foreach ($ledger as $row) {
+                if ((float) $row->debit <= 0 || $row->reverses_transaction_id !== null || $reversed->has((int) $row->id)) {
+                    continue;
+                }
+
+                $moved = $row->transaction_type === 'balance_transfer' && isset($parts[$row->id]) ? json_decode((string) $parts[$row->id], true) : null;
+
+                foreach ($moved ?: [['date' => substr((string) $row->transaction_date, 0, 10), 'amount' => (float) $row->debit]] as $part) {
+                    $pieces[] = ['date' => $part['date'], 'amount' => (float) $part['amount'], 'id' => (int) $row->id];
+                }
+            }
+
+            usort($pieces, fn (array $a, array $b) => [$b['date'], $b['id']] <=> [$a['date'], $a['id']]);
+
+            $unpaid = [];
+            foreach ($pieces as $piece) {
+                if ($left <= 0.004) {
+                    break;
+                }
+                $amount = round(min($piece['amount'], $left), 2);
+                $left = round($left - $amount, 2);
+                $unpaid[] = ['date' => $piece['date'], 'amount' => $amount];
+            }
+
+            $result[(int) $accountId] = $unpaid;
+        }
+
+        return $result;
     }
 
     /**

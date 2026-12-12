@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class CustomerEmployeeAccountTransaction extends Model
@@ -69,6 +70,30 @@ class CustomerEmployeeAccountTransaction extends Model
     public function reversals(): HasMany
     {
         return $this->hasMany(self::class, 'reverses_transaction_id');
+    }
+
+    /**
+     * The balance transfer this entry is the "out" side of (on the salesman the balance left).
+     */
+    public function transferOut(): HasOne
+    {
+        return $this->hasOne(CustomerBalanceTransfer::class, 'out_transaction_id');
+    }
+
+    /**
+     * The balance transfer this entry is the "in" side of (on the salesman the balance went to).
+     */
+    public function transferIn(): HasOne
+    {
+        return $this->hasOne(CustomerBalanceTransfer::class, 'in_transaction_id');
+    }
+
+    /**
+     * The balance transfer behind a balance_transfer entry, whichever side it is.
+     */
+    public function getTransferAttribute(): ?CustomerBalanceTransfer
+    {
+        return $this->transaction_type === 'balance_transfer' ? ($this->transferOut ?? $this->transferIn) : null;
     }
 
     public function bankAccount(): BelongsTo

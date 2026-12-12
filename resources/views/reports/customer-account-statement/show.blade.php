@@ -27,7 +27,8 @@
     $customer = $account->customer;
     $canCustomer = auth()->user()->can('customer-list');
     $canSettlement = auth()->user()->can('sales-settlement-list');
-    $typeTone = ['credit_sale' => 'cs-cap-blue', 'recovery' => 'cs-cap-green', 'opening_balance' => 'cs-cap-grey', 'adjustment' => 'cs-cap-amber'];
+    $typeTone = ['credit_sale' => 'cs-cap-blue', 'recovery' => 'cs-cap-green', 'opening_balance' => 'cs-cap-grey', 'adjustment' => 'cs-cap-amber', 'balance_transfer' => 'cs-cap-amber'];
+    $canTransfers = auth()->user()->can('customer-balance-transfer-list');
     $closing = $summary['closing_balance'];
 @endphp
 
@@ -150,8 +151,9 @@
             </div>
             <div class="cs-stats">
                 <div class="cs-stat"><span>Opening balance</span><b>{{ number_format($summary['opening_balance'], 2) }}</b><small>before {{ $dateFrom ? \Carbon\Carbon::parse($dateFrom)->format('d M Y') : 'the first entry' }}</small></div>
-                <div class="cs-stat"><span>Debit (sales)</span><b>{{ number_format($summary['total_debits'], 2) }}</b><small>{{ $period }}</small></div>
-                <div class="cs-stat"><span>Credit (recoveries)</span><b>{{ number_format($summary['total_credits'], 2) }}</b><small>{{ $period }}</small></div>
+                {{-- A balance moved between salesmen is neither a sale nor a recovery: shown on its own, still in the closing balance. --}}
+                <div class="cs-stat"><span>Debit (sales)</span><b>{{ number_format($summary['total_debits'] - $summary['transferred_in'], 2) }}</b><small>{{ $summary['transferred_in'] > 0 ? '+ '.number_format($summary['transferred_in'], 2).' transferred in' : $period }}</small></div>
+                <div class="cs-stat"><span>Credit (recoveries)</span><b>{{ number_format($summary['total_credits'] - $summary['transferred_out'], 2) }}</b><small>{{ $summary['transferred_out'] > 0 ? '+ '.number_format($summary['transferred_out'], 2).' transferred out' : $period }}</small></div>
                 <div class="cs-stat"><span>Closing balance</span><b class="{{ $closing > 0.005 ? 'cs-due' : ($closing < -0.005 ? 'cs-advance' : '') }}">{{ number_format($closing, 2) }}</b><small>{{ $closing > 0.005 ? 'the customer owes' : ($closing < -0.005 ? 'paid in advance' : 'nothing due') }}</small></div>
             </div>
             <nav class="cs-ranges no-print" aria-label="Quick periods" style="margin-top:0">
@@ -214,14 +216,29 @@
                                     </td>
                                     <td class="cs-stack" data-label="Details">
                                         <div>
-                                            @if ($entry->salesSettlement && $canSettlement)
+                                            @if ($entry->transfer)
+                                                @php $transfer = $entry->transfer; @endphp
+                                                @if ($canTransfers)
+                                                    <a href="{{ route('customer-balance-transfers.index', ['search' => $transfer->transfer_number]) }}" class="cs-link" title="Open the balance transfer">{{ $transfer->transfer_number }}</a>
+                                                @else
+                                                    {{ $transfer->transfer_number }}
+                                                @endif
+                                                @if ($reference && $reference !== $transfer->transfer_number)<span class="ak-muted"> · {{ $reference }}</span>@endif
+                                            @elseif ($entry->salesSettlement && $canSettlement)
                                                 <a href="{{ route('sales-settlements.show', $entry->salesSettlement) }}" class="cs-link" title="Open the sales settlement">{{ $reference }}</a>
                                             @else
                                                 {{ $reference ?: '—' }}
                                             @endif
                                             @if ($entry->invoice_number)<span class="ak-muted"> · invoice {{ $entry->invoice_number }}</span>@endif
                                         </div>
-                                        @if ($entry->description)<div class="ak-muted cs-sub" style="max-width:420px">{{ $entry->description }}</div>@endif
+                                        @if ($entry->transfer)
+                                            @php
+                                                $isOut = $entry->transfer->out_transaction_id === $entry->id;
+                                                $otherName = $isOut ? $entry->transfer->toEmployee?->name : $entry->transfer->fromEmployee?->name;
+                                                $otherAccountId = $isOut ? $entry->transfer->to_account_id : $entry->transfer->from_account_id;
+                                            @endphp
+                                            <div class="cs-sub">{{ $isOut ? '→ To' : '← From' }} <a href="{{ route('reports.customer-account-statement.show', $otherAccountId) }}" class="cs-link" title="Open this shop's account with {{ $otherName }}">{{ $otherName }}</a> <span class="ak-muted">· reason: {{ $entry->transfer->reason }}</span></div>
+                                        @elseif ($entry->description)<div class="ak-muted cs-sub" style="max-width:420px">{{ $entry->description }}</div>@endif
                                     </td>
                                     <td class="cs-num" data-label="Debit">{{ (float) $entry->debit ? number_format((float) $entry->debit, 2) : '—' }}</td>
                                     <td class="cs-num" data-label="Credit">{{ (float) $entry->credit ? number_format((float) $entry->credit, 2) : '—' }}</td>

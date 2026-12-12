@@ -28,6 +28,7 @@ class CustomerBalanceTransfer extends Model
         'is_full_balance',
         'from_balance_before',
         'reason',
+        'aging_parts',
         'ticket_id',
         'out_transaction_id',
         'in_transaction_id',
@@ -41,6 +42,7 @@ class CustomerBalanceTransfer extends Model
             'amount' => 'decimal:2',
             'from_balance_before' => 'decimal:2',
             'is_full_balance' => 'boolean',
+            'aging_parts' => 'array',
         ];
     }
 

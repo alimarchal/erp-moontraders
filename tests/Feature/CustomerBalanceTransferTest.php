@@ -117,6 +117,52 @@ it('reopens the new salesman\'s closed or deleted account for the shop instead o
         ->and($this->service->balance($this->shop->id, $this->salesmanB->id))->toBe(30000.0);
 })->with(['closed', 'deleted']);
 
+it('moves only this shop\'s account with this salesman, leaving their other shops and the shop\'s other salesmen alone', function () {
+    $owe = function (Customer $shop, Employee $salesman, float $amount, string $number): CustomerEmployeeAccount {
+        $account = CustomerEmployeeAccount::create([
+            'account_number' => $number, 'customer_id' => $shop->id, 'employee_id' => $salesman->id,
+            'opened_date' => now()->subMonth(), 'status' => 'active', 'created_by' => $this->admin->id,
+        ]);
+        CustomerEmployeeAccountTransaction::create([
+            'customer_employee_account_id' => $account->id, 'transaction_date' => now()->subMonth()->toDateString(),
+            'transaction_type' => 'credit_sale', 'debit' => $amount, 'credit' => 0, 'description' => 'Sale', 'created_by' => $this->admin->id,
+        ]);
+
+        return $account;
+    };
+    $salesmanC = Employee::factory()->create(['supplier_id' => $this->supplier->id, 'is_active' => true]);
+    $otherShop = Customer::factory()->create();
+    $owe($this->shop, $salesmanC, 40000, 'ACC-T00010');
+    $owe($otherShop, $this->salesmanA, 25000, 'ACC-T00011');
+    $bAccount = $owe($this->shop, $this->salesmanB, 5000, 'ACC-T00012');
+
+    $transfer = $this->service->transfer($this->shop->id, $this->salesmanA->id, $this->salesmanB->id, 30000, 'Route change', $this->admin);
+
+    expect($this->service->balance($this->shop->id, $this->salesmanA->id))->toBe(70000.0)
+        ->and($this->service->balance($this->shop->id, $this->salesmanB->id))->toBe(35000.0)
+        ->and($transfer->to_account_id)->toBe($bAccount->id)
+        ->and(CustomerEmployeeAccount::where('customer_id', $this->shop->id)->where('employee_id', $this->salesmanB->id)->count())->toBe(1)
+        ->and($this->service->balance($this->shop->id, $salesmanC->id))->toBe(40000.0)
+        ->and($this->service->balance($otherShop->id, $this->salesmanA->id))->toBe(25000.0);
+});
+
+it('checks the amount against this salesman\'s account with the shop, not the shop\'s total', function () {
+    $salesmanC = Employee::factory()->create(['supplier_id' => $this->supplier->id, 'is_active' => true]);
+    $cAccount = CustomerEmployeeAccount::create([
+        'account_number' => 'ACC-T00013', 'customer_id' => $this->shop->id, 'employee_id' => $salesmanC->id,
+        'opened_date' => now()->subMonth(), 'status' => 'active', 'created_by' => $this->admin->id,
+    ]);
+    CustomerEmployeeAccountTransaction::create([
+        'customer_employee_account_id' => $cAccount->id, 'transaction_date' => now()->toDateString(),
+        'transaction_type' => 'credit_sale', 'debit' => 500000, 'credit' => 0, 'description' => 'Sale', 'created_by' => $this->admin->id,
+    ]);
+
+    expect(fn () => $this->service->transfer($this->shop->id, $this->salesmanA->id, $this->salesmanB->id, 150000, 'Route change', $this->admin))
+        ->toThrow(ValidationException::class);
+    expect(CustomerBalanceTransfer::count())->toBe(0)
+        ->and($this->service->balance($this->shop->id, $this->salesmanA->id))->toBe(100000.0);
+});
+
 it('refuses to move more than the balance and writes nothing', function () {
     expect(fn () => $this->service->transfer($this->shop->id, $this->salesmanA->id, $this->salesmanB->id, 130000, 'Too much', $this->admin))
         ->toThrow(ValidationException::class);

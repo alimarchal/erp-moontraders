@@ -168,6 +168,32 @@ it('puts the stock back, credits the shop and writes the four journal lines when
         ->and($adjustment->journalEntry->reference)->toBe($adjustment->adjustment_number);
 });
 
+it('credits only this shop\'s account with this salesman and checks the value against that account alone', function () {
+    $otherSalesman = Employee::factory()->create(['supplier_id' => $this->supplier->id, 'is_active' => true]);
+    $otherShop = Customer::factory()->create();
+    foreach ([[$this->shop, $otherSalesman, 50000, 'ACC-G00010'], [$otherShop, $this->salesman, 7000, 'ACC-G00011']] as [$shop, $salesman, $amount, $number]) {
+        $account = CustomerEmployeeAccount::create([
+            'account_number' => $number, 'customer_id' => $shop->id, 'employee_id' => $salesman->id,
+            'opened_date' => now()->subMonth(), 'status' => 'active', 'created_by' => $this->admin->id,
+        ]);
+        CustomerEmployeeAccountTransaction::create([
+            'customer_employee_account_id' => $account->id, 'transaction_date' => now()->toDateString(),
+            'transaction_type' => 'credit_sale', 'debit' => $amount, 'credit' => 0, 'description' => 'Sale', 'created_by' => $this->admin->id,
+        ]);
+    }
+    $balances = app(CustomerBalanceTransferService::class);
+
+    expect(fn () => app(GoodsReturnService::class)->draft(goodsReturn($this, ['quantity' => 30]), $this->admin))
+        ->toThrow(ValidationException::class);
+
+    $result = goodsReturnPost(app(GoodsReturnService::class)->draft(goodsReturn($this), $this->admin));
+
+    expect($result['success'])->toBeTrue($result['message'])
+        ->and($balances->balance($this->shop->id, $this->salesman->id))->toBe(8000.0)
+        ->and($balances->balance($this->shop->id, $otherSalesman->id))->toBe(50000.0)
+        ->and($balances->balance($otherShop->id, $this->salesman->id))->toBe(7000.0);
+});
+
 it('refuses goods worth more than the shop owes that salesman', function () {
     expect(fn () => app(GoodsReturnService::class)->draft(goodsReturn($this, ['quantity' => 30, 'rate' => 400]), $this->admin))
         ->toThrow(ValidationException::class);

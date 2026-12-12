@@ -27,6 +27,84 @@
                     this.lineModalOpen = true;
                 },
 
+                /** Builds the product picker of a line whose popup was just opened. */
+                openedLinePicker(index) {
+                    if (typeof initializeProductSelect2 === 'function' && document.getElementById('product_' + index)) {
+                        initializeProductSelect2(index);
+                    }
+                },
+
+                /** What each line sends, by field name, for the lines whose popup is not on the page. */
+                closedLineValues(item) {
+                    const values = {
+                        product_id: item.product_id,
+                        stock_uom_id: item.stock_uom_id,
+                        purchase_uom_id: item.purchase_uom_id,
+                        entered_cartons: item.entered_cartons,
+                        entered_loose_pieces: item.entered_loose_pieces,
+                        rate_per_th: item.rate_per_th,
+                        qty_in_purchase_uom: item.qty_in_purchase_uom,
+                        uom_conversion_factor: item.uom_conversion_factor,
+                        qty_in_stock_uom: item.qty_in_stock_uom,
+                        quantity_received: item.quantity_received,
+                        quantity_accepted: item.quantity_received,
+                        unit_price_per_case: item.unit_price_per_case,
+                        extended_value: item.extended_value,
+                        discount_value: item.discount_value,
+                        fmr_allowance: item.fmr_allowance,
+                        discounted_value_before_tax: item.discounted_value_before_tax,
+                        sales_tax_value: item.sales_tax_value,
+                        excise_duty: item.excise_duty,
+                        advance_income_tax: item.advance_income_tax,
+                        other_charges: item.other_charges,
+                        withholding_tax: item.withholding_tax,
+                        total_value_with_taxes: item.total_value_with_taxes,
+                        unit_cost: item.unit_cost,
+                        selling_price: item.selling_price,
+                        promotional_price: item.promotional_price,
+                        batch_number: item.batch_number,
+                        lot_number: item.lot_number,
+                        storage_location: item.storage_location,
+                        manufacturing_date: item.manufacturing_date,
+                        expiry_date: item.expiry_date,
+                        must_sell_before: item.must_sell_before,
+                        selling_strategy: item.selling_strategy,
+                        priority_order: item.priority_order,
+                        quality_status: item.quality_status,
+                    };
+                    if (this.isInvoiceTotals) {
+                        values.units = item.units;
+                        values.net_value = item.net_value;
+                    }
+                    return values;
+                },
+
+                /**
+                 * Option I keeps only the open line's fields on the page, so before the form is sent every other
+                 * line's values are added to it as hidden inputs, under the names its fields would have had.
+                 */
+                writeClosedLineInputs(form) {
+                    if (!this.lineModal) {
+                        return;
+                    }
+                    form.querySelectorAll('input[data-closed-line]').forEach((input) => input.remove());
+                    const fragment = document.createDocumentFragment();
+                    this.items.forEach((item, index) => {
+                        if (this.lineModalOpen && this.selected === index) {
+                            return;
+                        }
+                        Object.entries(this.closedLineValues(item)).forEach(([field, value]) => {
+                            const input = document.createElement('input');
+                            input.type = 'hidden';
+                            input.name = `items[${index}][${field}]`;
+                            input.value = value ?? '';
+                            input.dataset.closedLine = '1';
+                            fragment.appendChild(input);
+                        });
+                    });
+                    form.appendChild(fragment);
+                },
+
                 addLineInModal() {
                     this.addItem();
                     this.$nextTick(() => this.openLine(this.items.length - 1));
@@ -383,8 +461,14 @@
                         event.preventDefault();
                         this.items.splice(this.items.length - trailing, trailing);
                         this.selected = 0;
-                        this.$nextTick(() => form.submit());
+                        this.$nextTick(() => {
+                            this.writeClosedLineInputs(form);
+                            form.submit();
+                        });
+                        return;
                     }
+
+                    this.writeClosedLineInputs(form);
                 },
 
                 moveDown(event) {

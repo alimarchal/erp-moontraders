@@ -654,6 +654,7 @@
                 return {
                     showPromoModal: false,
                     currentEditIndex: null,
+                    isOpeningStock: false,
                     supplierSalesTaxRate: 18.00, // Default sales tax rate
                     withholdingTaxRate: parseFloat(withholdingTaxRate) || 0,
                     isUnileverPakistan: false,

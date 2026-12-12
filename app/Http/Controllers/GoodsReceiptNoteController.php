@@ -520,12 +520,21 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
 
         $this->authorizeSupplierSelection($validated);
 
-        $validated['items'] = $this->applyCartonEntry((int) $validated['supplier_id'], $validated['items']);
-        [$validated['items'], $invoiceTotals] = $this->applyInvoiceTotals($request, (int) $validated['supplier_id'], $validated['items']);
+        if ($goodsReceiptNote->is_opening_stock) {
+            // Opening stock is counted in pieces at the invoice price, with no invoice behind it: the supplier's
+            // carton or invoice-totals entry does not apply, and its factor of 1 is not a slip.
+            $validated['items'] = array_map(fn (array $item): array => [...$item, 'entered_cartons' => null, 'entered_loose_pieces' => null, 'rate_per_th' => null], $validated['items']);
+            $invoiceTotals = self::NO_INVOICE_TOTALS;
+        } else {
+            $validated['items'] = $this->applyCartonEntry((int) $validated['supplier_id'], $validated['items']);
+            [$validated['items'], $invoiceTotals] = $this->applyInvoiceTotals($request, (int) $validated['supplier_id'], $validated['items']);
+        }
 
         $this->assertLineQuantitiesAddUp($validated['items']);
         $this->assertLineCostMatchesInvoice((int) $validated['supplier_id'], $validated['items']);
-        $this->assertConversionFactorsAreUsual($request, $validated['items'], $goodsReceiptNote->id);
+        if (! $goodsReceiptNote->is_opening_stock) {
+            $this->assertConversionFactorsAreUsual($request, $validated['items'], $goodsReceiptNote->id);
+        }
 
         DB::beginTransaction();
 
@@ -1322,6 +1331,8 @@ class GoodsReceiptNoteController extends Controller implements HasMiddleware
             $lastFactor = DB::table('goods_receipt_note_items as item')
                 ->join('goods_receipt_notes as grn', 'grn.id', '=', 'item.grn_id')
                 ->where('grn.status', 'posted')
+                // Opening stock is counted in pieces (factor 1), so it says nothing about the product's usual factor.
+                ->where('grn.is_opening_stock', false)
                 ->where('item.product_id', $item['product_id'])
                 ->when($exceptGrnId, fn ($query, $id) => $query->where('grn.id', '!=', $id))
                 ->orderByDesc('grn.receipt_date')

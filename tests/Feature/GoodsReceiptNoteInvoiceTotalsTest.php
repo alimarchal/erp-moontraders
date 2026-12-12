@@ -226,3 +226,90 @@ it('shows the invoice totals of an invoice-totals GRN and whether its lines matc
         ->assertSee('Matches the invoice ✓')
         ->assertSee('114,944.16');
 });
+
+/**
+ * A line counted in pieces, as the opening stock import makes it: factor 1, cost at the invoice price.
+ *
+ * @return array<string, mixed>
+ */
+function openingStockLine(Product $product, int $pieces, float $price): array
+{
+    $value = round($pieces * $price, 2);
+
+    return [
+        'product_id' => $product->id,
+        'stock_uom_id' => 24,
+        'purchase_uom_id' => 24,
+        'qty_in_purchase_uom' => $pieces,
+        'uom_conversion_factor' => 1,
+        'qty_in_stock_uom' => $pieces,
+        'quantity_received' => $pieces,
+        'quantity_accepted' => $pieces,
+        'unit_price_per_case' => $price,
+        'extended_value' => $value,
+        'discounted_value_before_tax' => $value,
+        'total_value_with_taxes' => $value,
+        'unit_cost' => $price,
+        'selling_price' => $price + 10,
+    ];
+}
+
+it('saves an opening stock GRN of an invoice-totals supplier as counted, without asking for an invoice', function () {
+    $grn = GoodsReceiptNote::factory()->create([
+        'supplier_id' => $this->supplier->id,
+        'warehouse_id' => $this->warehouse->id,
+        'received_by' => $this->user->id,
+        'is_opening_stock' => true,
+    ]);
+
+    $this->put(route('goods-receipt-notes.update', $grn), [
+        'receipt_date' => '2026-12-06',
+        'supplier_id' => $this->supplier->id,
+        'warehouse_id' => $this->warehouse->id,
+        'items' => [openingStockLine($this->soup, 432, 147.3440)],
+    ])->assertSessionHasNoErrors();
+
+    $line = $grn->items()->sole();
+
+    expect($grn->fresh()->invoice_net_payable)->toBeNull()
+        ->and((float) $line->uom_conversion_factor)->toBe(1.0)
+        ->and((float) $line->quantity_accepted)->toBe(432.0)
+        ->and((float) $line->unit_cost)->toBe(147.344)
+        ->and((float) $line->fmr_allowance)->toBe(0.0)
+        ->and((float) $line->withholding_tax)->toBe(0.0);
+});
+
+it('does not take a posted opening stock factor of 1 as the usual factor of a later GRN', function () {
+    $openingStock = GoodsReceiptNote::factory()->create([
+        'supplier_id' => $this->supplier->id,
+        'warehouse_id' => $this->warehouse->id,
+        'is_opening_stock' => true,
+        'status' => 'posted',
+    ]);
+    $openingStock->items()->create([...openingStockLine($this->soup, 432, 147.34), 'line_no' => 1, 'total_cost' => 63650.88]);
+
+    $this->post(route('goods-receipt-notes.store'), [
+        'receipt_date' => '2026-12-06',
+        'supplier_id' => $this->supplier->id,
+        'warehouse_id' => $this->warehouse->id,
+        'supplier_invoice_number' => 'AFTER-OPENING-1',
+        'invoice_type' => 'UPL',
+        'fmr_amount' => 0,
+        'invoice_net_payable' => 21217.51,
+        'items' => [[
+            'product_id' => $this->soup->id,
+            'stock_uom_id' => 24,
+            'purchase_uom_id' => 33,
+            'uom_conversion_factor' => 1,
+            'qty_in_stock_uom' => 1,
+            'quantity_received' => 144,
+            'quantity_accepted' => 144,
+            'unit_cost' => 1,
+            'units' => 144,
+            'net_value' => 17980.94,
+            'sales_tax_value' => 3236.57,
+        ]],
+    ])->assertSessionHasNoErrors();
+
+    expect((float) GoodsReceiptNote::where('supplier_invoice_number', 'AFTER-OPENING-1')->sole()->items()->sole()->uom_conversion_factor)->toBe(72.0);
+});

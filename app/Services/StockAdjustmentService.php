@@ -5,6 +5,9 @@ namespace App\Services;
 use App\Models\ChartOfAccount;
 use App\Models\CostCenter;
 use App\Models\CurrentStockByBatch;
+use App\Models\CustomerEmployeeAccount;
+use App\Models\CustomerEmployeeAccountTransaction;
+use App\Models\JournalEntry;
 use App\Models\StockAdjustment;
 use App\Models\StockBatch;
 use App\Models\StockLedgerEntry;
@@ -78,6 +81,7 @@ class StockAdjustmentService
             }
 
             $revaluationValue = 0.0;
+            $shopAccount = $adjustment->isGoodsReturn() ? $this->lockShopAccountForReturn($adjustment) : null;
 
             foreach ($adjustment->items as $item) {
                 if (! $item->stock_batch_id) {
@@ -89,13 +93,16 @@ class StockAdjustmentService
                 $revaluationValue += $this->processAdjustmentItem($adjustment, $item);
             }
 
-            $journalEntry = $this->createAdjustmentJournalEntry($adjustment, $revaluationValue);
+            $journalEntry = $shopAccount
+                ? $this->createGoodsReturnJournalEntry($adjustment)
+                : $this->createAdjustmentJournalEntry($adjustment, $revaluationValue);
 
             $adjustment->update([
                 'status' => 'posted',
                 'posted_at' => now(),
                 'posted_by' => auth()->id(),
                 'journal_entry_id' => $journalEntry?->id,
+                'customer_transaction_id' => $shopAccount ? $this->creditShopForReturn($adjustment, $shopAccount)->id : $adjustment->customer_transaction_id,
             ]);
 
             DB::commit();
@@ -226,6 +233,26 @@ class StockAdjustmentService
                 $stockByBatch->total_value = round((float) ($stockByBatch->total_value ?? 0) * $ratio, 4);
             }
             $stockByBatch->save();
+        } elseif ($item->adjustment_quantity > 0) {
+            // Goods coming back into a warehouse that never held this batch (a goods return into another
+            // warehouse): open its row, as a receipt would, so the stock can be issued again.
+            $batch = StockBatch::findOrFail($item->stock_batch_id);
+            CurrentStockByBatch::create([
+                'product_id' => $item->product_id,
+                'warehouse_id' => $adjustment->warehouse_id,
+                'stock_batch_id' => $batch->id,
+                'quantity_on_hand' => $item->adjustment_quantity,
+                'unit_cost' => $item->unit_cost,
+                'total_value' => round((float) $item->adjustment_value, 4),
+                'selling_price' => $batch->selling_price,
+                'is_promotional' => (bool) $batch->is_promotional,
+                'promotional_price' => $batch->promotional_price,
+                'priority_order' => $batch->priority_order ?? 99,
+                'must_sell_before' => $batch->must_sell_before,
+                'expiry_date' => $batch->expiry_date,
+                'status' => 'active',
+                'last_updated' => now(),
+            ]);
         }
 
         if ($item->adjustment_quantity > 0) {
@@ -539,6 +566,104 @@ class StockAdjustmentService
 
             throw $e;
         }
+    }
+
+    /**
+     * Lock the shop's account with the salesman and check it still owes at least what the goods are worth,
+     * so two returns (or a return and a transfer) posted together can never credit more than is due.
+     *
+     * @throws \RuntimeException when the account is missing or the balance is now smaller than the sale value
+     */
+    protected function lockShopAccountForReturn(StockAdjustment $adjustment): CustomerEmployeeAccount
+    {
+        $account = CustomerEmployeeAccount::query()
+            ->where('customer_id', $adjustment->customer_id)
+            ->where('employee_id', $adjustment->employee_id)
+            ->lockForUpdate()
+            ->first();
+
+        $balance = $account ? (float) CustomerEmployeeAccountTransaction::where('customer_employee_account_id', $account->id)->selectRaw('COALESCE(SUM(debit), 0) - COALESCE(SUM(credit), 0) as balance')->value('balance') : 0.0;
+        $saleValue = (float) $adjustment->sale_value;
+
+        if (! $account || $saleValue - $balance > GoodsReturnService::TOLERANCE) {
+            throw new \RuntimeException(sprintf(
+                '%s now owes only Rs %s on %s\'s account, less than the Rs %s of goods taken back. Change the lines or the rates before posting.',
+                $adjustment->customer?->customer_name ?? 'The shop',
+                number_format($balance, 2),
+                $adjustment->employee?->name ?? 'the salesman',
+                number_format($saleValue, 2)
+            ));
+        }
+
+        return $account;
+    }
+
+    /**
+     * Goods back from a shop: Stock In Hand up and Cost of Goods Sold down at the batch cost; Sales and
+     * Debtors down at the value the shop is credited with.
+     *
+     * @throws \RuntimeException when an account is missing or the entry cannot be written
+     */
+    protected function createGoodsReturnJournalEntry(StockAdjustment $adjustment): ?JournalEntry
+    {
+        $accounts = ChartOfAccount::whereIn('account_code', ['1111', '1151', '4110', '5111'])->pluck('id', 'account_code');
+        $missing = array_diff(['1111', '1151', '4110', '5111'], $accounts->keys()->map(fn ($code) => (string) $code)->all());
+
+        if ($missing !== []) {
+            throw new \RuntimeException('Required GL account(s) '.implode(', ', $missing).' not found for a goods return (Debtors 1111, Stock In Hand 1151, Sales 4110, Cost of Goods Sold 5111). Nothing was posted.');
+        }
+
+        $warehouseCostCenter = CostCenter::where('code', 'CC006')->first();
+        $cost = round((float) $adjustment->items->sum('adjustment_value'), 2);
+        $saleValue = round((float) $adjustment->sale_value, 2);
+        $shop = $adjustment->customer?->customer_name ?? 'shop';
+        $lines = [];
+
+        if ($cost > 0) {
+            $lines[] = ['account_id' => $accounts['1151'], 'debit' => $cost, 'credit' => 0, 'description' => "Goods taken back from {$shop} - {$adjustment->adjustment_number}", 'cost_center_id' => $warehouseCostCenter?->id];
+            $lines[] = ['account_id' => $accounts['5111'], 'debit' => 0, 'credit' => $cost, 'description' => "Cost of goods taken back - {$adjustment->adjustment_number}", 'cost_center_id' => $warehouseCostCenter?->id];
+        }
+
+        if ($saleValue > 0) {
+            $lines[] = ['account_id' => $accounts['4110'], 'debit' => $saleValue, 'credit' => 0, 'description' => "Sale reversed, goods taken back from {$shop} - {$adjustment->reason}", 'cost_center_id' => null];
+            $lines[] = ['account_id' => $accounts['1111'], 'debit' => 0, 'credit' => $saleValue, 'description' => "{$shop} credited for goods taken back - {$adjustment->adjustment_number}", 'cost_center_id' => null];
+        }
+
+        if ($lines === []) {
+            return null;
+        }
+
+        $result = app(AccountingService::class)->createJournalEntry([
+            'entry_date' => $adjustment->adjustment_date->toDateString(),
+            'reference' => $adjustment->adjustment_number,
+            'description' => "Goods taken back from {$shop}",
+            'lines' => collect($lines)->values()->map(fn (array $line, int $index) => ['line_no' => $index + 1] + $line)->all(),
+            'auto_post' => true,
+        ]);
+
+        if (! $result['success']) {
+            throw new \RuntimeException('Journal entry could not be created: '.$result['message']);
+        }
+
+        return $result['data'];
+    }
+
+    /**
+     * The shop's account with the salesman is credited with the value of the goods taken back.
+     */
+    protected function creditShopForReturn(StockAdjustment $adjustment, CustomerEmployeeAccount $account): CustomerEmployeeAccountTransaction
+    {
+        return CustomerEmployeeAccountTransaction::create([
+            'customer_employee_account_id' => $account->id,
+            'transaction_date' => $adjustment->adjustment_date->toDateString(),
+            'transaction_type' => 'return_credit',
+            'reference_number' => $adjustment->adjustment_number,
+            'description' => "Goods taken back — {$adjustment->adjustment_number} — {$adjustment->reason}",
+            'debit' => 0,
+            'credit' => round((float) $adjustment->sale_value, 2),
+            'notes' => 'Stock adjustment '.$adjustment->adjustment_number,
+            'created_by' => auth()->id() ?? $adjustment->created_by,
+        ]);
     }
 
     public function generateAdjustmentNumber(): string

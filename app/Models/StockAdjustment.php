@@ -20,6 +20,10 @@ class StockAdjustment extends Model
         'adjustment_type',
         'status',
         'product_recall_id',
+        'customer_id',
+        'employee_id',
+        'sale_value',
+        'customer_transaction_id',
         'created_by',
         'updated_by',
         'posted_by',
@@ -34,6 +38,7 @@ class StockAdjustment extends Model
         return [
             'adjustment_date' => 'date',
             'posted_at' => 'datetime',
+            'sale_value' => 'decimal:2',
         ];
     }
 
@@ -50,6 +55,35 @@ class StockAdjustment extends Model
     public function productRecall(): BelongsTo
     {
         return $this->belongsTo(ProductRecall::class);
+    }
+
+    /**
+     * The shop whose credit a goods return reduces.
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    /**
+     * The salesman whose account with the shop a goods return reduces.
+     */
+    public function employee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class);
+    }
+
+    /**
+     * The "return_credit" row a posted goods return wrote on the shop's account.
+     */
+    public function customerTransaction(): BelongsTo
+    {
+        return $this->belongsTo(CustomerEmployeeAccountTransaction::class, 'customer_transaction_id');
+    }
+
+    public function isGoodsReturn(): bool
+    {
+        return $this->adjustment_type === 'goods_return';
     }
 
     public function journalEntry(): BelongsTo

@@ -22,6 +22,7 @@ class StockAdjustmentItem extends Model
         'selling_price',
         'selling_scope',
         'adjustment_value',
+        'sale_rate',
         'uom_id',
         'notes',
     ];
@@ -35,6 +36,7 @@ class StockAdjustmentItem extends Model
             'unit_cost' => 'decimal:2',
             'selling_price' => 'decimal:2',
             'adjustment_value' => 'decimal:2',
+            'sale_rate' => 'decimal:2',
         ];
     }
 

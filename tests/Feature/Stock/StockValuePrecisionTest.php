@@ -385,3 +385,48 @@ it('sales settlement revert stock sync uses remaining value instead of original 
     expect((float) $currentStock->average_cost)->toBe(100.0);
     expect((float) $currentStock->total_value)->toBe(1000.0);
 });
+
+it('posts opening stock whose invoice price has more than 2 decimals', function () {
+    $file = makeOpeningStockFile([
+        ['SKU' => 'SKU-PREC-001', 'Invoice Price' => 9.176035, 'Retail Price' => 9.47, 'Total Inventory in Pieces' => 57073],
+    ]);
+
+    $this->post(route('opening-stock.store'), [
+        'supplier_id' => $this->supplier->id,
+        'warehouse_id' => $this->warehouse->id,
+        'receipt_date' => now()->toDateString(),
+        'import_file' => $file,
+    ]);
+
+    $grn = GoodsReceiptNote::where('is_opening_stock', true)->first();
+    app(InventoryService::class)->postGrnToInventory($grn);
+
+    expect($grn->fresh()->status)->toBe('posted')
+        ->and((float) $grn->items->first()->unit_cost)->toBe(9.176035)
+        ->and((float) $grn->items->first()->total_cost)->toBe(round(9.176035 * 57073, 2));
+});
+
+it('re-costs draft opening stock lines whose unit cost was rounded to 2 decimals so they can post', function () {
+    $file = makeOpeningStockFile([
+        ['SKU' => 'SKU-PREC-001', 'Invoice Price' => 9.176035, 'Retail Price' => 9.47, 'Total Inventory in Pieces' => 57073],
+    ]);
+
+    $this->post(route('opening-stock.store'), [
+        'supplier_id' => $this->supplier->id,
+        'warehouse_id' => $this->warehouse->id,
+        'receipt_date' => now()->toDateString(),
+        'import_file' => $file,
+    ]);
+
+    $grn = GoodsReceiptNote::where('is_opening_stock', true)->first();
+    $grn->items()->update(['unit_cost' => 9.18, 'unit_price_per_case' => 9.18]);
+
+    (require database_path('migrations/2026_12_12_095348_restate_draft_opening_stock_unit_costs.php'))->up();
+
+    $line = $grn->items()->first();
+    expect((float) $line->unit_cost)->toBe(round((float) $line->total_cost / 57073, 6));
+
+    app(InventoryService::class)->postGrnToInventory($grn->fresh());
+
+    expect($grn->fresh()->status)->toBe('posted');
+});

@@ -99,6 +99,24 @@ it('moves the whole balance and opens the new salesman account for a full transf
         ->and($transfer->is_full_balance)->toBeTrue();
 });
 
+it('reopens the new salesman\'s closed or deleted account for the shop instead of opening a second one', function (string $state) {
+    $old = CustomerEmployeeAccount::create([
+        'account_number' => 'ACC-T00002', 'customer_id' => $this->shop->id, 'employee_id' => $this->salesmanB->id,
+        'opened_date' => now()->subYear(), 'status' => 'closed', 'created_by' => $this->admin->id,
+    ]);
+    if ($state === 'deleted') {
+        $old->delete();
+    }
+
+    $transfer = $this->service->transfer($this->shop->id, $this->salesmanA->id, $this->salesmanB->id, 30000, 'Route change', $this->admin);
+
+    $account = CustomerEmployeeAccount::withTrashed()->where('customer_id', $this->shop->id)->where('employee_id', $this->salesmanB->id)->sole();
+    expect($transfer->to_account_id)->toBe($old->id)
+        ->and($account->trashed())->toBeFalse()
+        ->and($account->status)->toBe('active')
+        ->and($this->service->balance($this->shop->id, $this->salesmanB->id))->toBe(30000.0);
+})->with(['closed', 'deleted']);
+
 it('refuses to move more than the balance and writes nothing', function () {
     expect(fn () => $this->service->transfer($this->shop->id, $this->salesmanA->id, $this->salesmanB->id, 130000, 'Too much', $this->admin))
         ->toThrow(ValidationException::class);

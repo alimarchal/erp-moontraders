@@ -73,10 +73,7 @@ class CustomerBalanceTransferService
                 throw ValidationException::withMessages(['amount' => 'Only Rs '.number_format($balance, 2)." is due from {$customer->customer_name} on {$from->name}'s account, so Rs ".number_format($moving, 2).' cannot be transferred.']);
             }
 
-            $toAccount = CustomerEmployeeAccount::query()->firstOrCreate(
-                ['customer_id' => $customer->id, 'employee_id' => $to->id],
-                ['account_number' => CustomerEmployeeAccount::generateAccountNumber(), 'opened_date' => now()->toDateString(), 'status' => 'active', 'created_by' => $user->id],
-            );
+            $toAccount = $this->receivingAccount($customer->id, $to->id, $user);
 
             $transfer = CustomerBalanceTransfer::create([
                 'transfer_date' => now()->toDateString(),
@@ -173,6 +170,35 @@ class CustomerBalanceTransferService
                 'customer_name' => $row->customer_name,
                 'balance' => round((float) $row->balance, 2),
             ])->values();
+    }
+
+    /**
+     * The new salesman's account with the shop: opened when there is none, and reopened when an old one
+     * was closed or deleted (the shop and salesman pair is unique, so a second account cannot be opened).
+     */
+    private function receivingAccount(int $customerId, int $employeeId, User $user): CustomerEmployeeAccount
+    {
+        $account = CustomerEmployeeAccount::withTrashed()
+            ->where('customer_id', $customerId)->where('employee_id', $employeeId)
+            ->lockForUpdate()->first();
+
+        if (! $account) {
+            return CustomerEmployeeAccount::create([
+                'customer_id' => $customerId, 'employee_id' => $employeeId,
+                'account_number' => CustomerEmployeeAccount::generateAccountNumber(),
+                'opened_date' => now()->toDateString(), 'status' => 'active', 'created_by' => $user->id,
+            ]);
+        }
+
+        if ($account->trashed()) {
+            $account->restore();
+        }
+
+        if ($account->status !== 'active') {
+            $account->update(['status' => 'active']);
+        }
+
+        return $account;
     }
 
     private function accountBalance(int $accountId): float

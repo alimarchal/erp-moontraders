@@ -232,7 +232,7 @@ class StockAdjustmentController extends Controller implements HasMiddleware
     public function show(StockAdjustment $stockAdjustment)
     {
         $this->authorizeAdjustmentAccess($stockAdjustment);
-        $stockAdjustment->load(['warehouse', 'items.product.supplier:id,supplier_name', 'items.stockBatch', 'items.uom', 'journalEntry', 'createdBy', 'postedBy']);
+        $stockAdjustment->load(['warehouse', 'items.product.supplier:id,supplier_name', 'items.stockBatch', 'items.uom', 'journalEntry', 'createdBy', 'postedBy', 'customer', 'employee', 'customerTransaction']);
 
         // A posted line whose unit cost changed has a zero-quantity inventory ledger row carrying the
         // revaluation, so the cost the batch was carried at before is: new cost - revaluation / quantity.
@@ -299,6 +299,10 @@ class StockAdjustmentController extends Controller implements HasMiddleware
                 ->with('error', 'Only draft adjustments can be edited');
         }
 
+        if ($stockAdjustment->isGoodsReturn()) {
+            return redirect()->route('stock-adjustments.goods-return.edit', $stockAdjustment);
+        }
+
         $stockAdjustment->load('items.product', 'items.stockBatch', 'items.uom');
 
         return view('stock-adjustments.edit', [
@@ -318,6 +322,8 @@ class StockAdjustmentController extends Controller implements HasMiddleware
             return redirect()->route('stock-adjustments.show', $stockAdjustment)
                 ->with('error', 'Only draft adjustments can be updated');
         }
+
+        abort_if($stockAdjustment->isGoodsReturn(), 422, 'A goods return is changed on its own form.');
 
         $validated = $request->validate([
             'adjustment_date' => 'required|date|before_or_equal:today',

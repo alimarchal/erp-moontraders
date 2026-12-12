@@ -7,7 +7,7 @@
 @php
     $adjustment = $stockAdjustment;
     $isDraft = $adjustment->status === 'draft';
-    $types = ['damage' => 'Damage', 'theft' => 'Theft', 'count_variance' => 'Count variance', 'expiry' => 'Expiry', 'recall' => 'Recall', 'other' => 'Other'];
+    $types = ['damage' => 'Damage', 'theft' => 'Theft', 'count_variance' => 'Count variance', 'expiry' => 'Expiry', 'recall' => 'Recall', 'other' => 'Other', 'goods_return' => 'Goods taken back'];
     $typeLabel = $types[$adjustment->adjustment_type] ?? \Illuminate\Support\Str::headline($adjustment->adjustment_type);
     [$stageText, $stageTone] = match ($adjustment->status) {
         'draft' => ['Draft', 'grey'],
@@ -239,7 +239,7 @@
                 </p>
                 <div class="gs-actions no-print">
                     @if ($canEdit)
-                        <a href="{{ route('stock-adjustments.edit', $adjustment) }}" class="gs-pill gs-pill-grey">Edit</a>
+                        <a href="{{ $adjustment->isGoodsReturn() ? route('stock-adjustments.goods-return.edit', $adjustment) : route('stock-adjustments.edit', $adjustment) }}" class="gs-pill gs-pill-grey">Edit</a>
                     @endif
                     @if ($canDelete)
                         <button type="button" class="gs-pill gs-pill-danger" @click="confirmDelete = true">Delete draft</button>
@@ -375,6 +375,20 @@
                     <li><span class="gs-muted">Type</span><span>{{ $typeLabel }}</span></li>
                     <li><span class="gs-muted">Warehouse</span><span>{{ $adjustment->warehouse->warehouse_name ?? '—' }}</span></li>
                     <li><span class="gs-muted">Reason</span><span>{{ $adjustment->reason ?: '—' }}</span></li>
+                    @if ($adjustment->isGoodsReturn())
+                        <li><span class="gs-muted">Shop</span><span>{{ $adjustment->customer ? trim(($adjustment->customer->customer_code ? $adjustment->customer->customer_code.' — ' : '').$adjustment->customer->customer_name) : '—' }}</span></li>
+                        <li><span class="gs-muted">Salesman</span><span>{{ $adjustment->employee->name ?? '—' }}</span></li>
+                        <li><span class="gs-muted">Shop credited</span><span>Rs {{ $money($adjustment->sale_value) }}{{ $isDraft ? ' (on posting)' : '' }}</span></li>
+                        @if ($adjustment->customerTransaction)
+                            <li><span class="gs-muted">Account entry</span><span>
+                                @can('report-audit-customer-account-statement')
+                                    <a href="{{ route('reports.customer-account-statement.show', $adjustment->customerTransaction->customer_employee_account_id) }}"><b>Return credit #{{ $adjustment->customerTransaction->id }}</b></a>
+                                @else
+                                    Return credit #{{ $adjustment->customerTransaction->id }}
+                                @endcan
+                            </span></li>
+                        @endif
+                    @endif
                     @if ($adjustment->notes)
                         <li><span class="gs-muted">Notes</span><span>{{ $adjustment->notes }}</span></li>
                     @endif

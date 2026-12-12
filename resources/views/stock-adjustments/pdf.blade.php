@@ -1,7 +1,7 @@
 {{-- Stock Adjustments as an A4 PDF (dompdf): the filtered list, portrait unless landscape was asked for (like Goods Issues). --}}
 @php
     $isLandscape = ($orientation ?? 'portrait') === 'landscape';
-    $types = ['damage' => 'Damage', 'theft' => 'Theft', 'count_variance' => 'Count variance', 'expiry' => 'Expiry', 'recall' => 'Recall', 'other' => 'Other'];
+    $types = ['damage' => 'Damage', 'theft' => 'Theft', 'count_variance' => 'Count variance', 'expiry' => 'Expiry', 'recall' => 'Recall', 'other' => 'Other', 'goods_return' => 'Goods taken back'];
     $lineValue = fn ($adjustment) => (float) $adjustment->items_sum_adjustment_value + (float) $adjustment->revaluation_value;
     $period = ($dateFrom ? \Carbon\Carbon::parse($dateFrom)->format('d-M-Y') : 'start').' to '.($dateTo ? \Carbon\Carbon::parse($dateTo)->format('d-M-Y') : now()->format('d-M-Y'));
 @endphp

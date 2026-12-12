@@ -24,6 +24,7 @@ use App\Services\CustomerBalanceTransferService;
 use App\Services\GoodsReturnService;
 use App\Services\StockAdjustmentService;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Models\Permission;
 
 /*
  * Goods taken back from a shop that did not pay: the stock comes back into the chosen warehouse at the
@@ -237,3 +238,53 @@ it('rejects a zero quantity, a negative rate, a batch of another product, and an
     'batch of another product' => [['stock_batch_id' => 'OTHER_BATCH'], [], 'items.0.stock_batch_id'],
     'another company\'s salesman' => [[], ['employee_id' => 'OUTSIDER'], 'employee_id'],
 ]);
+
+it('takes goods back through the Stock Adjustment screens: save a draft, edit it, then post it', function () {
+    $this->withoutVite();
+
+    $this->get(route('stock-adjustments.goods-return.create'))->assertOk()->assertSee('Goods taken back from shop');
+
+    $this->post(route('stock-adjustments.goods-return.store'), goodsReturn($this))->assertSessionHasNoErrors()->assertRedirect();
+    $adjustment = StockAdjustment::firstOrFail();
+    expect($adjustment->adjustment_type)->toBe('goods_return')->and((float) $adjustment->sale_value)->toBe(2000.0);
+
+    $this->get(route('stock-adjustments.goods-return.edit', $adjustment))->assertOk()->assertSee('Shayan Shah')->assertSee('Shop did not pay');
+    $this->put(route('stock-adjustments.goods-return.update', $adjustment), goodsReturn($this, ['quantity' => 4, 'rate' => 450]))->assertSessionHasNoErrors();
+    expect((float) $adjustment->fresh()->sale_value)->toBe(1800.0)->and($adjustment->items()->count())->toBe(1);
+
+    $this->get(route('stock-adjustments.show', $adjustment))->assertOk()
+        ->assertSee('Goods taken back')->assertSee('Madina Store')->assertSee('Shayan Shah')->assertSee('1,800.00');
+
+    $this->post(route('stock-adjustments.post', $adjustment), ['password' => 'password'])->assertSessionHas('success');
+
+    expect($adjustment->fresh()->status)->toBe('posted')
+        ->and(app(CustomerBalanceTransferService::class)->balance($this->shop->id, $this->salesman->id))->toBe(8200.0)
+        ->and((float) CurrentStockByBatch::where('stock_batch_id', $this->batch->id)->where('warehouse_id', $this->warehouse->id)->value('quantity_on_hand'))->toBe(24.0);
+});
+
+it('shows a goods return that is too big as a form error and saves nothing', function () {
+    $this->post(route('stock-adjustments.goods-return.store'), goodsReturn($this, ['quantity' => 30]))->assertSessionHasErrors('items');
+
+    expect(StockAdjustment::count())->toBe(0);
+});
+
+it('lists the salesman\'s shops with a balance, the company\'s products and every batch of a product', function () {
+    $depleted = StockBatch::factory()->create(['product_id' => $this->product->id, 'status' => 'depleted', 'selling_price' => 410]);
+
+    $this->getJson(route('goods-returns.shops', $this->salesman))->assertOk()->assertJsonPath('0.customer_id', $this->shop->id);
+    $this->getJson(route('goods-returns.products', $this->salesman))->assertOk()->assertJsonPath('0.id', $this->product->id);
+    $this->getJson(route('goods-returns.batches', ['product' => $this->product, 'warehouse_id' => $this->warehouse->id]))->assertOk()
+        ->assertJsonCount(2)->assertJsonFragment(['id' => $depleted->id])->assertJsonFragment(['id' => $this->batch->id, 'quantity' => 20.0]);
+});
+
+it('does not let a user without the post permission post a goods return', function () {
+    Permission::findOrCreate('stock-adjustment-post');
+    Permission::findOrCreate('stock-adjustment-create');
+    $clerk = User::factory()->create();
+    $clerk->givePermissionTo('stock-adjustment-create');
+
+    $adjustment = app(GoodsReturnService::class)->draft(goodsReturn($this), $this->admin);
+
+    $this->actingAs($clerk)->post(route('stock-adjustments.post', $adjustment), ['password' => 'password'])->assertForbidden();
+    expect($adjustment->fresh()->status)->toBe('draft');
+});

@@ -46,7 +46,7 @@
     $sortMark = fn (string $field) => $sort === $field ? "\u{25B2}" : ($sort === '-'.$field ? "\u{25BC}" : '');
     $sortField = ltrim($sort, '-');
 
-    $types = ['damage' => 'Damage', 'theft' => 'Theft', 'count_variance' => 'Count variance', 'expiry' => 'Expiry', 'recall' => 'Recall', 'other' => 'Other'];
+    $types = ['damage' => 'Damage', 'theft' => 'Theft', 'count_variance' => 'Count variance', 'expiry' => 'Expiry', 'recall' => 'Recall', 'other' => 'Other', 'goods_return' => 'Goods taken back'];
     $names = [
         'supplier_id' => $suppliers->pluck('supplier_name', 'id'),
         'warehouse_id' => $warehouses->pluck('warehouse_name', 'id'),
@@ -89,6 +89,13 @@
                 </a>
             </x-slot>
             <x-slot name="actions">
+                @can('stock-adjustment-create')
+                    <a href="{{ route('stock-adjustments.goods-return.create') }}" class="inline-flex items-center gap-2 px-4 py-2 bg-blue-950 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-green-950 transition ease-in-out duration-150 no-print"
+                        title="Goods taken back from a shop that did not pay: stock comes back and the shop's balance goes down">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="size-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3" /></svg>
+                        <span>Goods taken back</span>
+                    </a>
+                @endcan
                 <x-register-header-actions page="stock-adjustments" :help="false" />
             </x-slot>
         </x-page-header>

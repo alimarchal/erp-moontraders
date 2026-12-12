@@ -48,6 +48,7 @@ use App\Http\Controllers\ExpenseVendorPaymentController;
 use App\Http\Controllers\ExpenseVoucherController;
 use App\Http\Controllers\GoodsIssueController;
 use App\Http\Controllers\GoodsReceiptNoteController;
+use App\Http\Controllers\GoodsReturnController;
 use App\Http\Controllers\InvestmentOpeningBalanceController;
 use App\Http\Controllers\JournalEntryController;
 use App\Http\Controllers\OpeningCustomerBalanceController;
@@ -654,6 +655,13 @@ Route::middleware(['auth:sanctum', config('jetstream.auth_session'), 'verified']
     | Permissions: stock-adjustment-list, -create, -edit, -delete, -post
     */
     Route::get('stock-adjustments/help', [StockAdjustmentController::class, 'help'])->name('stock-adjustments.help');
+    Route::get('stock-adjustments/goods-return/create', [GoodsReturnController::class, 'create'])->name('stock-adjustments.goods-return.create');
+    Route::post('stock-adjustments/goods-return', [GoodsReturnController::class, 'store'])->name('stock-adjustments.goods-return.store');
+    Route::get('stock-adjustments/{stockAdjustment}/goods-return/edit', [GoodsReturnController::class, 'edit'])->name('stock-adjustments.goods-return.edit');
+    Route::put('stock-adjustments/{stockAdjustment}/goods-return', [GoodsReturnController::class, 'update'])->name('stock-adjustments.goods-return.update');
+    Route::get('goods-returns/salesmen/{employee}/shops', [GoodsReturnController::class, 'shops'])->name('goods-returns.shops');
+    Route::get('goods-returns/salesmen/{employee}/products', [GoodsReturnController::class, 'products'])->name('goods-returns.products');
+    Route::get('goods-returns/products/{product}/batches', [GoodsReturnController::class, 'batches'])->name('goods-returns.batches');
     Route::resource('stock-adjustments', StockAdjustmentController::class);
     Route::post('stock-adjustments/{stockAdjustment}/post', [StockAdjustmentController::class, 'post'])
         ->middleware('throttle:password-confirm')

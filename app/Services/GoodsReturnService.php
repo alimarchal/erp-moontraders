@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\StockAdjustment;
 use App\Models\StockBatch;
 use App\Models\User;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -59,6 +60,85 @@ class GoodsReturnService
 
             return $adjustment->fresh('items');
         });
+    }
+
+    /**
+     * Replace a draft goods return's details and lines, checked exactly as a new one.
+     *
+     * @param  array<string, mixed>  $data  same shape as draft()
+     *
+     * @throws ValidationException
+     */
+    public function update(StockAdjustment $adjustment, array $data, User $user): StockAdjustment
+    {
+        if (! $adjustment->isGoodsReturn() || ! $adjustment->isDraft()) {
+            throw ValidationException::withMessages(['items' => 'Only a draft goods return can be changed.']);
+        }
+
+        $data = $this->validate($data, $user);
+
+        return DB::transaction(function () use ($adjustment, $data, $user) {
+            $adjustment->update([
+                'adjustment_date' => $data['adjustment_date'],
+                'warehouse_id' => $data['warehouse_id'],
+                'customer_id' => $data['customer_id'],
+                'employee_id' => $data['employee_id'],
+                'reason' => $data['reason'],
+                'notes' => $data['notes'] ?? null,
+                'sale_value' => $data['sale_value'],
+                'updated_by' => $user->id,
+            ]);
+
+            $adjustment->items()->delete();
+
+            foreach ($data['lines'] as $line) {
+                $adjustment->items()->create($line);
+            }
+
+            return $adjustment->fresh('items');
+        });
+    }
+
+    /**
+     * Products the salesman sells: their company's, or every product for a salesman with no company.
+     *
+     * @return Collection<int, array{id: int, label: string, uom_id: int|null}>
+     */
+    public function productsFor(Employee $employee): Collection
+    {
+        return Product::query()
+            ->when($employee->supplier_id, fn ($query) => $query->where('supplier_id', $employee->supplier_id))
+            ->orderBy('product_name')
+            ->get(['id', 'product_code', 'product_name', 'uom_id'])
+            ->map(fn (Product $product) => ['id' => $product->id, 'label' => "{$product->product_code} — {$product->product_name}", 'uom_id' => $product->uom_id])
+            ->values();
+    }
+
+    /**
+     * Every batch of a product, newest first, with what the warehouse holds of it: goods come back from the
+     * market, so a batch the warehouse has run out of (or never held) can still be returned into it.
+     *
+     * @return Collection<int, array{id: int, batch_code: string, expiry_date: string|null, selling_price: float, unit_cost: float, quantity: float, status: string|null}>
+     */
+    public function batchesFor(Product $product, int $warehouseId): Collection
+    {
+        $onHand = DB::table('current_stock_by_batch')->where('product_id', $product->id)->where('warehouse_id', $warehouseId)
+            ->groupBy('stock_batch_id')->selectRaw('stock_batch_id, SUM(quantity_on_hand) as quantity')->pluck('quantity', 'stock_batch_id');
+
+        return StockBatch::query()
+            ->where('product_id', $product->id)
+            ->where('is_promotional', false)
+            ->orderByDesc('id')
+            ->get(['id', 'batch_code', 'expiry_date', 'selling_price', 'unit_cost', 'status'])
+            ->map(fn (StockBatch $batch) => [
+                'id' => $batch->id,
+                'batch_code' => $batch->batch_code,
+                'expiry_date' => $batch->expiry_date?->toDateString(),
+                'selling_price' => (float) $batch->selling_price,
+                'unit_cost' => self::unitCost($batch->id, $warehouseId),
+                'quantity' => (float) ($onHand[$batch->id] ?? 0),
+                'status' => $batch->status,
+            ])->values();
     }
 
     /**

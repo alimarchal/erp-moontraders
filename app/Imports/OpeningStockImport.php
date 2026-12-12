@@ -42,8 +42,11 @@ class OpeningStockImport implements ToCollection, WithHeadingRow
                 continue;
             }
 
+            // Keep the invoice price at the unit_cost column's precision: rounding it to
+            // 2dp makes quantity × unit_cost drift from the line total (201 × 344.835
+            // stored as 344.84), which posting rejects.
             $rawInvoicePrice = (float) ($row['invoice_price'] ?? 0);
-            $invoicePrice = round($rawInvoicePrice, 2);
+            $invoicePrice = round($rawInvoicePrice, 6);
             if ($invoicePrice <= 0) {
                 $this->rowErrors[$rowNumber] = "Row {$rowNumber}: Invoice Price must be greater than 0.";
 
@@ -64,8 +67,6 @@ class OpeningStockImport implements ToCollection, WithHeadingRow
                 continue;
             }
 
-            // Use raw (unrounded) invoice price for extended value to avoid
-            // cumulative rounding drift vs. the source Excel totals.
             $extendedValue = round($rawInvoicePrice * $quantity, 2);
 
             $this->processedItems[] = [

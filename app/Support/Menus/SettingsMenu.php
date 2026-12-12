@@ -16,6 +16,7 @@ use App\Models\CompanyTarget;
 use App\Models\CostCenter;
 use App\Models\Currency;
 use App\Models\Customer;
+use App\Models\CustomerBalanceTransfer;
 use App\Models\CustomerEmployeeAccountTransaction;
 use App\Models\Employee;
 use App\Models\InvestmentOpeningBalance;
@@ -114,6 +115,7 @@ class SettingsMenu extends Menu
                     ['label' => 'Suppliers', 'description' => 'Companies we buy from', 'url' => route('suppliers.index'), 'permission' => 'supplier-list', 'icon' => 'truck', 'count' => fn (): int => Supplier::count(), 'keywords' => 'vendor'],
                     ['label' => 'Customers', 'description' => 'Shops we sell to', 'url' => route('customers.index'), 'permission' => 'customer-list', 'icon' => 'users', 'count' => fn (): int => Customer::count(), 'keywords' => 'client'],
                     ['label' => 'Opening balances', 'description' => 'Customer opening balance entries', 'url' => route('opening-customer-balances.index'), 'permission' => 'opening-customer-balance-list', 'icon' => 'scale', 'count' => fn (): int => CustomerEmployeeAccountTransaction::count()],
+                    ['label' => 'Balance transfers', 'description' => "Move a shop's balance between salesmen", 'url' => route('customer-balance-transfers.index'), 'permission' => 'customer-balance-transfer-list', 'icon' => 'arrowout', 'count' => fn (): int => CustomerBalanceTransfer::count(), 'keywords' => 'shift credit route change salesman'],
                 ],
             ],
             [

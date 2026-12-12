@@ -36,6 +36,7 @@ use App\Http\Controllers\CostCenterController;
 use App\Http\Controllers\CreditSalesReportController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\CurrentStockController;
+use App\Http\Controllers\CustomerBalanceTransferController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DayEndRunController;
 use App\Http\Controllers\EmployeeController;
@@ -434,6 +435,22 @@ Route::middleware(['auth:sanctum', config('jetstream.auth_session'), 'verified']
     | Creates CustomerEmployeeAccount + opening_balance transaction via LedgerService.
     | Permissions: opening-customer-balance-list, -create, -edit, -delete
     */
+    /*
+    |----------------------------------------------------------------------
+    | Shop balance transfers between salesmen
+    |----------------------------------------------------------------------
+    | Moves part or all of a shop's balance from one salesman's account to
+    | another's (two linked account rows, GL unchanged). Password confirmed.
+    | Permissions: customer-balance-transfer-list, -create
+    */
+    Route::get('customer-balance-transfers/salesmen/{employee}/shops', [CustomerBalanceTransferController::class, 'shops'])
+        ->name('customer-balance-transfers.shops');
+    Route::get('customer-balance-transfers/balance', [CustomerBalanceTransferController::class, 'balance'])
+        ->name('customer-balance-transfers.balance');
+    Route::resource('customer-balance-transfers', CustomerBalanceTransferController::class)
+        ->only(['index', 'create', 'store'])
+        ->middlewareFor('store', 'throttle:password-confirm');
+
     Route::post('opening-customer-balances/manual', [OpeningCustomerBalanceController::class, 'storeManual'])
         ->name('opening-customer-balances.store-manual');
     Route::post('opening-customer-balances/{opening_customer_balance}/post', [OpeningCustomerBalanceController::class, 'post'])

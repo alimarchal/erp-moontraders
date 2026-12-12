@@ -149,3 +149,60 @@ it('lists the shops a salesman holds a balance for', function () {
         ->and($shops->first()['customer_id'])->toBe($this->shop->id)
         ->and($shops->first()['balance'])->toBe(100000.0);
 });
+
+// ── Settings page: direct transfer by an admin (password confirmed) ─────────
+
+it('lets an admin transfer from the settings page after the password', function () {
+    $this->post(route('customer-balance-transfers.store'), [
+        'from_employee_id' => $this->salesmanA->id, 'customer_id' => $this->shop->id, 'to_employee_id' => $this->salesmanB->id,
+        'amount' => '30000', 'reason' => 'Route split', 'password' => 'password',
+    ])->assertRedirect(route('customer-balance-transfers.index'))->assertSessionHas('success');
+
+    expect($this->service->balance($this->shop->id, $this->salesmanB->id))->toBe(30000.0);
+
+    $this->get(route('customer-balance-transfers.index'))->assertOk()
+        ->assertSee('Madina Store')->assertSee('Shayan Shah')->assertSee('Adeel Awan')->assertSee('30,000.00')->assertSee('Route split');
+});
+
+it('moves the full balance from the settings page when Full is ticked', function () {
+    $this->post(route('customer-balance-transfers.store'), [
+        'from_employee_id' => $this->salesmanA->id, 'customer_id' => $this->shop->id, 'to_employee_id' => $this->salesmanB->id,
+        'full' => '1', 'reason' => 'Salesman left', 'password' => 'password',
+    ])->assertSessionHasNoErrors();
+
+    expect($this->service->balance($this->shop->id, $this->salesmanA->id))->toBe(0.0);
+});
+
+it('writes nothing when the password is wrong', function () {
+    $this->post(route('customer-balance-transfers.store'), [
+        'from_employee_id' => $this->salesmanA->id, 'customer_id' => $this->shop->id, 'to_employee_id' => $this->salesmanB->id,
+        'amount' => '30000', 'reason' => 'Route split', 'password' => 'wrong',
+    ])->assertSessionHasErrors('password');
+
+    expect(CustomerBalanceTransfer::count())->toBe(0);
+});
+
+it('shows the over-balance message on the amount field', function () {
+    $this->post(route('customer-balance-transfers.store'), [
+        'from_employee_id' => $this->salesmanA->id, 'customer_id' => $this->shop->id, 'to_employee_id' => $this->salesmanB->id,
+        'amount' => '200000', 'reason' => 'x', 'password' => 'password',
+    ])->assertSessionHasErrors('amount');
+});
+
+it('keeps the settings page to users with the transfer permission', function () {
+    $this->actingAs($this->companyUser);
+
+    $this->get(route('customer-balance-transfers.index'))->assertForbidden();
+    $this->get(route('customer-balance-transfers.create'))->assertForbidden();
+    $this->post(route('customer-balance-transfers.store'), [])->assertForbidden();
+});
+
+it('opens the transfer form and returns a salesman\'s shops with balances', function () {
+    $this->get(route('customer-balance-transfers.create'))->assertOk()->assertSee('Shayan Shah')->assertSee('Adeel Awan');
+
+    $this->getJson(route('customer-balance-transfers.shops', $this->salesmanA))
+        ->assertOk()->assertJsonPath('0.customer_id', $this->shop->id)->assertJsonPath('0.balance', 100000);
+
+    $this->getJson(route('customer-balance-transfers.balance', ['customer_id' => $this->shop->id, 'employee_id' => $this->salesmanA->id]))
+        ->assertOk()->assertJsonPath('balance', 100000);
+});

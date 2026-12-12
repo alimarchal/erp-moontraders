@@ -342,7 +342,7 @@
                     </section>
                 @endcanany
 
-                @canany(['company-target-list', 'customer-list', 'employee-list', 'expense-vendor-list', 'expense-category-manage', 'expense-vendor-payment-list', 'payroll-list', 'payroll-adjustment-manage', 'payroll-salary-manage', 'opening-customer-balance-list', 'promotional-campaign-list', 'supplier-list'])
+                @canany(['company-target-list', 'customer-list', 'employee-list', 'expense-vendor-list', 'expense-category-manage', 'expense-vendor-payment-list', 'payroll-list', 'payroll-adjustment-manage', 'payroll-salary-manage', 'opening-customer-balance-list', 'customer-balance-transfer-list', 'promotional-campaign-list', 'supplier-list'])
                     <section x-show="sectionVisible($el)" data-settings-section class="mb-6 break-inside-avoid">
                         <p class="px-4 mb-1 text-[11px] font-semibold uppercase tracking-widest text-gray-500">Business Partners</p>
                         <div class="settings-group bg-white rounded-2xl overflow-hidden shadow-lg hover:shadow-[0_20px_60px_-10px_rgba(0,0,0,0.15)] hover:-translate-y-0.5 transition-all duration-200">
@@ -381,6 +381,19 @@
                                             viewBox="0 0 24 24" stroke-width="1.8">
                                             <path stroke-linecap="round" stroke-linejoin="round"
                                                 d="M12 3v17.25m0 0c-1.472 0-2.882.265-4.185.75M12 20.25c1.472 0 2.882.265 4.185.75M18.75 4.97A48.416 48.416 0 0012 4.5c-2.291 0-4.545.16-6.75.47m13.5 0c1.01.143 2.01.317 3 .52m-3-.52l2.62 10.726c.122.499-.106 1.028-.589 1.202a5.988 5.988 0 01-2.031.352 5.988 5.988 0 01-2.031-.352c-.483-.174-.711-.703-.589-1.202L18.75 4.971zm-16.5.52c.99-.203 1.99-.377 3-.52m0 0l2.62 10.726c.122.499-.106 1.028-.589 1.202a5.989 5.989 0 01-2.031.352 5.989 5.989 0 01-2.031-.352c-.483-.174-.711-.703-.589-1.202L5.25 4.971z" />
+                                        </svg>
+                                    </x-slot>
+                                </x-settings-row>
+                            @endcan
+                            @can('customer-balance-transfer-list')
+                                <x-settings-row data-settings-item data-search="balance transfers move shop balance credit between salesmen route change business partners suppliers, customers, staff and targets" x-bind:hidden="! matches($el)" href="{{ route('customer-balance-transfers.index') }}" label="Balance Transfers"
+                                    description="Move a shop's balance between salesmen"
+                                    :count="\App\Models\CustomerBalanceTransfer::count()" icon-bg="bg-indigo-500">
+                                    <x-slot name="icon">
+                                        <svg class="w-[18px] h-[18px] text-white" fill="none" stroke="currentColor"
+                                            viewBox="0 0 24 24" stroke-width="1.8">
+                                            <path stroke-linecap="round" stroke-linejoin="round"
+                                                d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
                                         </svg>
                                     </x-slot>
                                 </x-settings-row>

@@ -267,7 +267,18 @@
         html.apl-on .uf-modal-foot { padding-bottom: max(20px, env(safe-area-inset-bottom)); }
     }
 
+    /* A busy label swaps in place: both labels share one grid cell, so the button keeps its width. */
+    .tk-swap { display: inline-grid; }
+    .tk-swap > * { grid-area: 1 / 1; text-align: center; }
+    .tk-swap > .tk-swap-off { visibility: hidden; }
+    /* The success dialog is in the HTML from the first frame: it fades and settles in instead of popping in later. */
+    @keyframes tk-flash-bg { from { opacity: 0; } }
+    @keyframes tk-flash-box { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+    .tk-flash-in .uf-modal-bg { animation: tk-flash-bg .24s var(--apl-ease-out, ease-out) both; }
+    .tk-flash-in .uf-modal-box { animation: tk-flash-box .28s var(--apl-ease-out, ease-out) .04s both; }
+
     @media (prefers-reduced-motion: reduce) {
+        .tk-flash-in .uf-modal-box { animation-name: tk-flash-bg; }
         .tk-sheet-enter, .tk-sheet-leave { transition: opacity .2s ease; }
         .tk-sheet-from { transform: none; }
         html.apl-on .tk-menu { animation: none; }

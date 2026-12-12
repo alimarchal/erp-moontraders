@@ -354,7 +354,7 @@
                     <h2 class="uf-card-title" id="tk-lines"><span class="uf-step">3</span> Lines</h2>
                     <p class="uf-card-sub">Pick the product and batch, then enter the counted quantity. To change only the selling cost, leave the counted quantity as it is and type the new selling cost. The value uses the batch's own unit cost.</p>
                 </div>
-                <span class="ak-pill" x-text="productCount() + ' line(s) · value ' + signed(adjTotal())"></span>
+                <span class="ak-pill" x-text="productCount() + ' line(s) · value ' + signed(adjTotal())">{{ count(array_filter(array_column($rows, 'product_id'))) }} line(s) · value …</span>
             </header>
             <div class="tk-grid-wrap">
                 <table class="tk-grid-table">
@@ -407,7 +407,7 @@
                     <h2 class="uf-card-title" id="tk-products"><span class="uf-step">2</span> {{ $type === TicketType::ReactivateSku ? 'SKUs to activate or deactivate' : 'Products to update' }}</h2>
                     <p class="uf-card-sub">{{ $type === TicketType::ReactivateSku ? 'Pick a SKU — an Inactive one is offered to Activate, an Active one to Deactivate.' : 'Fill only the values that change — empty means unchanged.' }}</p>
                 </div>
-                <span class="ak-pill" x-text="productCount() + ' selected'"></span>
+                <span class="ak-pill" x-text="productCount() + ' selected'">{{ count(array_filter(array_column($rows, 'product_id'))) }} selected</span>
             </header>
 
             <div class="tk-grid-wrap">
@@ -515,7 +515,7 @@
         <div>
             <a href="{{ $isEdit ? route('tickets.show', $ticket) : route('tickets.index') }}" class="ak-btn ak-btn-outline">Cancel</a>
             <button type="submit" class="ak-btn ak-btn-primary" :disabled="submitting">
-                <span x-show="!submitting">{{ $submitLabel }}</span><span x-show="submitting" x-cloak>Please wait…</span>
+                <span class="tk-swap"><span :class="{ 'tk-swap-off': submitting }">{{ $submitLabel }}</span><span class="tk-swap-off" :class="{ 'tk-swap-off': ! submitting }" aria-hidden="true" :aria-hidden="(! submitting).toString()">Please wait…</span></span>
             </button>
         </div>
     </div>

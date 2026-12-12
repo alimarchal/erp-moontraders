@@ -333,7 +333,7 @@
                             More filters @if ($advancedCount)<span class="ak-count ak-count-dark">{{ $advancedCount }}</span>@endif
                         </button>
                         <button type="submit" class="ak-btn ak-btn-primary" :disabled="busy">
-                            <span x-show="!busy">Apply</span><span x-show="busy" x-cloak>Searching…</span>
+                            <span class="tk-swap"><span :class="{ 'tk-swap-off': busy }">Apply</span><span class="tk-swap-off" :class="{ 'tk-swap-off': ! busy }" aria-hidden="true" :aria-hidden="(! busy).toString()">Searching…</span></span>
                         </button>
                     </div>
                 </div>

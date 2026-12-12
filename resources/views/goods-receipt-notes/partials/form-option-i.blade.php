@@ -40,15 +40,19 @@
                         <svg class="h-4 w-4 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                     </button>
 
-                    {{-- The line's popup --}}
-                    <div x-show="lineModalOpen && selected === index" x-cloak class="fixed inset-0 z-40 flex items-end justify-center sm:items-center sm:p-6"
+                    {{-- The line's popup, built only while it is open: a GRN of a few hundred lines with every
+                         line's fields on the page took many seconds to open. Closed lines are sent from their
+                         data when the form is saved (writeClosedLineInputs). --}}
+                    <template x-if="lineModalOpen && selected === index">
+                    <div class="fixed inset-0 z-40 flex items-end justify-center sm:items-center sm:p-6"
+                        x-data="{ shown: false }" x-init="$nextTick(() => { shown = true; openedLinePicker(index); })"
                         role="dialog" aria-modal="true" :aria-labelledby="'line-title-' + index"
                         @keydown.escape.window="if (lineModalOpen && selected === index && batchFor === null) { lineModalOpen = false }"
                         @keydown.enter="if ($event.target.tagName === 'INPUT') { $event.preventDefault(); nextLine(); }">
                         <div class="grn-scrim absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" @click="lineModalOpen = false"
-                            x-show="lineModalOpen && selected === index" x-transition:enter="transition-opacity duration-200 motion-reduce:transition-none" x-transition:enter-start="opacity-0"></div>
+                            x-show="shown" x-transition:enter="transition-opacity duration-200 motion-reduce:transition-none" x-transition:enter-start="opacity-0"></div>
                         <div class="grn-sheet relative flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-3xl bg-gray-50 shadow-2xl ring-1 ring-black/5 sm:max-w-5xl sm:rounded-3xl"
-                            x-show="lineModalOpen && selected === index"
+                            x-show="shown"
                             x-transition:enter="transition duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-opacity motion-reduce:duration-150"
                             x-transition:enter-start="opacity-0 translate-y-8 sm:translate-y-2 sm:scale-[0.98] motion-reduce:translate-y-0 motion-reduce:scale-100">
                             <div class="mx-auto mt-2 h-1.5 w-10 rounded-full bg-gray-300 sm:hidden" aria-hidden="true"></div>
@@ -83,6 +87,7 @@
                             </div>
                         </div>
                     </div>
+                    </template>
                 </li>
             </template>
         </ul>

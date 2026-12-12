@@ -99,7 +99,8 @@
         @endif
     </div>
 
-    <div class="mt-3 flex flex-wrap gap-2" x-show="isCartonMode || isUnileverPakistan || isFmrAllowed || isInvoiceTotals" x-cloak>
+    <div class="mt-3 flex flex-wrap gap-2" x-show="isOpeningStock || isCartonMode || isUnileverPakistan || isFmrAllowed || isInvoiceTotals" x-cloak>
+        <span x-show="isOpeningStock" class="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">Opening stock: pieces at the invoice price, no taxes</span>
         <span x-show="isInvoiceTotals" class="rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-800 ring-1 ring-purple-200">Invoice totals: units, net value and sales tax per line</span>
         <span x-show="isCartonMode" class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-800 ring-1 ring-blue-200">Carton entry: cartons, loose pieces and rate per TH</span>
         <span x-show="isUnileverPakistan && !isInvoiceTotals" class="rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-800 ring-1 ring-purple-200">Withholding tax applies</span>

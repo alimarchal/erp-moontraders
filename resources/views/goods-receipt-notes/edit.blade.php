@@ -629,12 +629,15 @@
                 return {
                     showPromoModal: false,
                     currentEditIndex: null,
-                    supplierSalesTaxRate: {{ $grn->supplier->sales_tax ?? 18.00 }}, // Supplier's sales tax rate
+                    // Opening stock is pieces at the invoice price with no invoice behind it: none of the supplier's
+                    // taxes, FMR, carton or invoice-totals entry applies to it.
+                    isOpeningStock: @js((bool) $grn->is_opening_stock),
+                    supplierSalesTaxRate: {{ $grn->is_opening_stock ? 0 : ($grn->supplier->sales_tax ?? 18.00) }}, // Supplier's sales tax rate
                     withholdingTaxRate: parseFloat(withholdingTaxRate) || 0,
-                    isUnileverPakistan: {{ $grn->supplier->supplier_name === 'Unilever Pakistan' ? 'true' : 'false' }},
-                    isFmrAllowed: {{ $grn->supplier->is_fmr_allowed ? 'true' : 'false' }},
-                    isCartonMode: {{ $grn->supplier->usesCartonEntry() ? 'true' : 'false' }},
-                    isInvoiceTotals: {{ $grn->supplier->usesInvoiceTotals() ? 'true' : 'false' }},
+                    isUnileverPakistan: @js(! $grn->is_opening_stock && $grn->supplier->supplier_name === 'Unilever Pakistan'),
+                    isFmrAllowed: @js(! $grn->is_opening_stock && (bool) $grn->supplier->is_fmr_allowed),
+                    isCartonMode: @js(! $grn->is_opening_stock && $grn->supplier->usesCartonEntry()),
+                    isInvoiceTotals: @js(! $grn->is_opening_stock && $grn->supplier->usesInvoiceTotals()),
                     invoiceTypes: @js($grn->supplier->invoiceTypes()),
                     invoiceHeader: @js($invoiceHeaderDefaults),
                     lineColumns: @json($grn->supplier->grnLineColumns()),
@@ -943,18 +946,10 @@
                         if (this.items.length > 1) {
                             this.items.splice(index, 1);
 
-                            // Reinitialize all Select2 after item removal to fix indices
+                            // Rows after the removed one moved up, so each picker shows its new line's product.
                             this.$nextTick(() => {
-                                // Destroy all existing Select2 instances
                                 $('.product-select').each(function () {
-                                    if ($(this).data('select2')) {
-                                        $(this).select2('destroy');
-                                    }
-                                });
-
-                                // Reinitialize each product select with correct index
-                                $('.product-select').each(function (idx) {
-                                    initializeProductSelect2(idx);
+                                    showProductInSelect(this, lineProductId(this));
                                 });
                             });
                         }
@@ -967,8 +962,8 @@
                             this.items[index].selling_price = product.unit_sell_price || 0;
                             this.items[index].max_selling_price = product.unit_sell_price || 0;
 
-                            // Set conversion factor from product
-                            this.items[index].uom_conversion_factor = parseFloat(product.uom_conversion_factor) || 1;
+                            // Set conversion factor from product; opening stock is counted in pieces.
+                            this.items[index].uom_conversion_factor = this.isOpeningStock ? 1 : (parseFloat(product.uom_conversion_factor) || 1);
 
                             if (this.isCartonMode) {
                                 this.calculateFromCarton(index);
@@ -1044,54 +1039,110 @@
 
             async function initializeProductSelect2(index) {
                 const supplierId = $('#supplier_id').val();
-                const $select = $(`#product_${index}`);
-
-                // If supplier selected and products not loaded, load them first
-                if (supplierId && allProducts.length === 0) {
+                if (supplierId) {
                     await loadProductsBySupplier(supplierId);
                 }
+
+                const select = document.getElementById(`product_${index}`);
+                if (select) {
+                    buildProductSelect(select);
+                }
+            }
+
+            /** The supplier's products as <option> markup, built once per product list. */
+            let productOptionsFor = null;
+            let productOptionsHtml = '';
+            function productOptionsMarkup() {
+                if (productOptionsFor !== allProducts) {
+                    productOptionsHtml = '<option value="">Select Product</option>' + getFilteredProducts().map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.text)}</option>`).join('');
+                    productOptionsFor = allProducts;
+                }
+                return productOptionsHtml;
+            }
+
+            function escapeHtml(text) {
+                return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+            }
+
+            /**
+             * Shows a line's product in its picker. Until the picker is first opened it holds only that one
+             * option: a GRN of a few hundred lines with every product in every picker took seconds to open.
+             */
+            function showProductInSelect(select, value) {
+                const product = value ? allProducts.find(p => String(p.id) === String(value)) : null;
+                if (select.dataset.allOptions !== '1') {
+                    select.innerHTML = '<option value="">Select Product</option>'
+                        + (product ? `<option value="${escapeHtml(product.id)}">${escapeHtml(`${product.product_code} - ${product.product_name}`)}</option>` : '');
+                }
+                $(select).val(product ? String(product.id) : '').trigger('change.select2');
+            }
+
+            /** Puts every product in a picker the first time it is opened; Select2 reads the options after this. */
+            function fillProductOptions() {
+                if (this.dataset.allOptions === '1') {
+                    return;
+                }
+                const value = $(this).val();
+                this.innerHTML = productOptionsMarkup();
+                this.dataset.allOptions = '1';
+                $(this).val(value);
+            }
+
+            function lineProductId(select) {
+                const index = parseInt(select.id.split('_')[1]);
+                const alpineComponent = Alpine.$data(select.closest('form'));
+                const item = alpineComponent && alpineComponent.items ? alpineComponent.items[index] : null;
+                return item && item.product_id ? String(item.product_id) : '';
+            }
+
+            /** (Re)builds one line's product picker from the loaded products and shows that line's product. */
+            function buildProductSelect(select) {
+                const $select = $(select);
+                const value = lineProductId(select) || $select.val();
+
+                $select.off('change select2:opening');
+                if ($select.data('select2')) {
+                    $select.select2('destroy');
+                }
+                delete select.dataset.allOptions;
+                showProductInSelect(select, value);
 
                 $select.select2({
                     placeholder: 'Select Product',
                     allowClear: false,
-                    width: '100%',
-                    data: getFilteredProducts(supplierId)
+                    width: '100%'
                 });
 
-                // Set initial value from Alpine.js data if it exists
-                const alpineComponent = Alpine.$data($select.closest('form')[0]);
-                if (alpineComponent && alpineComponent.items && alpineComponent.items[index] && alpineComponent.items[index].product_id) {
-                    $select.val(alpineComponent.items[index].product_id).trigger('change.select2');
-                }
-
-                // Sync with Alpine.js and trigger calculation when product changes
-                $select.on('change', function () {
-                    const productId = $(this).val();
-                    const alpineComponent = Alpine.$data(this.closest('form'));
-                    if (alpineComponent && alpineComponent.items && alpineComponent.items[index]) {
-                        const isDuplicate = alpineComponent.items.some((item, idx) => {
-                            return idx !== index && String(item.product_id) === String(productId);
-                        });
-
-                        if (isDuplicate && productId) {
-                            window.dispatchEvent(new CustomEvent('open-alert-modal', {
-                                detail: {
-                                    title: 'Duplicate Product!',
-                                    message: '<p>This product is already added to the list.</p><p class="mt-2">Please adjust the quantity in the existing row instead of adding it again.</p>'
-                                }
-                            }));
-                            $(`#product_${index}`).val('').trigger('change.select2');
-                            alpineComponent.items[index].product_id = '';
-                            return;
-                        }
-
-                        alpineComponent.items[index].product_id = productId;
-                        alpineComponent.updateProduct(index);
-                    }
-                });
+                $select.on('select2:opening', fillProductOptions);
+                $select.on('change', onProductSelected);
             }
 
-            function getFilteredProducts(supplierId) {
+            function onProductSelected() {
+                const productId = $(this).val();
+                const index = parseInt(this.id.split('_')[1]);
+                const alpineComponent = Alpine.$data(this.closest('form'));
+                if (!alpineComponent || !alpineComponent.items || !alpineComponent.items[index]) {
+                    return;
+                }
+
+                const isDuplicate = productId && alpineComponent.items.some((item, idx) => idx !== index && String(item.product_id) === String(productId));
+                if (isDuplicate) {
+                    window.dispatchEvent(new CustomEvent('open-alert-modal', {
+                        detail: {
+                            title: 'Duplicate Product!',
+                            message: '<p>This product is already added to the list.</p><p class="mt-2">Please adjust the quantity in the existing row instead of adding it again.</p>'
+                        }
+                    }));
+                    $(this).val('').trigger('change.select2');
+                    alpineComponent.items[index].product_id = '';
+                    return;
+                }
+
+                alpineComponent.items[index].product_id = productId;
+                alpineComponent.updateProduct(index);
+            }
+
+            function getFilteredProducts() {
                 // Products are already filtered by supplier from AJAX call
                 return allProducts.map(p => ({
                     id: p.id,
@@ -1099,85 +1150,63 @@
                 }));
             }
 
-            async function loadProductsBySupplier(supplierId) {
+            /**
+             * Loads the supplier's products once. Every line's picker asks for them while the page opens,
+             * so callers for the same supplier share one request instead of sending one each.
+             */
+            let productsRequest = null;
+            let productsRequestSupplier = null;
+            function loadProductsBySupplier(supplierId) {
                 if (!supplierId) {
                     allProducts = [];
-                    return;
+                    productsRequest = null;
+                    productsRequestSupplier = null;
+                    return Promise.resolve();
                 }
 
-                try {
-                    const response = await fetch(`/api/suppliers/${supplierId}/products`);
-                    if (!response.ok) {
-                        throw new Error('Failed to load products');
-                    }
-                    allProducts = await response.json();
-                    window.dispatchEvent(new CustomEvent('grn-products-loaded'));
-                } catch (error) {
-                    console.error('Error loading products:', error);
-                    window.dispatchEvent(new CustomEvent('open-alert-modal', {
-                        detail: {
-                            title: 'Error',
-                            message: '<p>Failed to load products. Please try again.</p>'
-                        }
-                    }));
-                    allProducts = [];
+                if (productsRequest && productsRequestSupplier === String(supplierId)) {
+                    return productsRequest;
                 }
+
+                productsRequestSupplier = String(supplierId);
+                productsRequest = (async () => {
+                    try {
+                        const response = await fetch(`/api/suppliers/${supplierId}/products`);
+                        if (!response.ok) {
+                            throw new Error('Failed to load products');
+                        }
+                        const products = await response.json();
+                        if (productsRequestSupplier !== String(supplierId)) {
+                            return; // the supplier changed while this was loading
+                        }
+                        allProducts = products;
+                        window.dispatchEvent(new CustomEvent('grn-products-loaded'));
+                    } catch (error) {
+                        console.error('Error loading products:', error);
+                        window.dispatchEvent(new CustomEvent('open-alert-modal', {
+                            detail: {
+                                title: 'Error',
+                                message: '<p>Failed to load products. Please try again.</p>'
+                            }
+                        }));
+                        allProducts = [];
+                        productsRequest = null;
+                        productsRequestSupplier = null;
+                    }
+                })();
+
+                return productsRequest;
             }
 
             async function refreshAllProductSelects() {
-                const supplierId = $('#supplier_id').val();
-
-                // Show loading indicator
                 $('.product-select').prop('disabled', true);
 
-                // Load products from server
-                await loadProductsBySupplier(supplierId);
+                await loadProductsBySupplier($('#supplier_id').val());
 
-                const productData = getFilteredProducts(supplierId);
-
-                $('.product-select').each(function (index) {
-                    const $this = $(this);
-                    const currentValue = $this.val();
-
-                    // Unbind events before destroying
-                    $this.off('change');
-
-                    // Destroy and reinitialize
-                    if ($this.data('select2')) {
-                        $this.select2('destroy');
-                    }
-
-                    $this.empty();
-                    $this.append('<option value="">Select Product</option>');
-
-                    productData.forEach(item => {
-                        $this.append(new Option(item.text, item.id, false, false));
-                    });
-
-                    $this.select2({
-                        placeholder: 'Select Product',
-                        allowClear: false,
-                        width: '100%'
-                    });
-
-                    // Restore previous value if it exists in new filtered list
-                    if (currentValue && productData.find(p => p.id == currentValue)) {
-                        $this.val(currentValue).trigger('change.select2');
-                    }
-
-                    // Re-bind change event with Alpine.js sync
-                    $this.on('change', function () {
-                        const productId = $(this).val();
-                        const alpineComponent = Alpine.$data(this.closest('form'));
-                        const itemIndex = parseInt($(this).attr('id').split('_')[1]);
-                        if (alpineComponent && alpineComponent.items && alpineComponent.items[itemIndex]) {
-                            alpineComponent.items[itemIndex].product_id = productId;
-                            alpineComponent.updateProduct(itemIndex);
-                        }
-                    });
+                $('.product-select').each(function () {
+                    buildProductSelect(this);
                 });
 
-                // Re-enable product selects after loading
                 $('.product-select').prop('disabled', false);
             }
 
@@ -1191,10 +1220,12 @@
                 $(document).ready(function () {
 
 
-                    // Initialize product selects for existing items (including old input)
-                    $('.product-select').each(function (index) {
-                        initializeProductSelect2(index);
-                    });
+                    // With a supplier the pickers are built once below, after its products load.
+                    @if(! old('supplier_id', $grn->supplier_id))
+                        $('.product-select').each(function (index) {
+                            initializeProductSelect2(index);
+                        });
+                    @endif
 
                     // When supplier changes, refresh all product dropdowns
                     $('#supplier_id').on('change', function () {
@@ -1204,7 +1235,7 @@
                         // Update Alpine.js component's sales tax rate and Unilever flag
                         if (supplier && Alpine && Alpine.$data) {
                             const grnFormData = Alpine.$data(document.getElementById('grnForm'));
-                            if (grnFormData) {
+                            if (grnFormData && !grnFormData.isOpeningStock) {
                                 grnFormData.supplierSalesTaxRate = parseFloat(supplier.sales_tax) || 18.00;
                                 grnFormData.isUnileverPakistan = supplier.supplier_name === 'Unilever Pakistan';
                                 grnFormData.isFmrAllowed = supplier.is_fmr_allowed === true || supplier.is_fmr_allowed === 1;

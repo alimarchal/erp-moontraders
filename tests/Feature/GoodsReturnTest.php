@@ -57,7 +57,7 @@ beforeEach(function () {
     $this->warehouse = Warehouse::factory()->create(['disabled' => false]);
     $this->product = Product::factory()->create(['supplier_id' => $this->supplier->id, 'uom_id' => $this->uom->id]);
     $this->batch = StockBatch::factory()->create(['product_id' => $this->product->id, 'status' => 'active', 'unit_cost' => 300, 'selling_price' => 400]);
-    stockFor($this->batch, $this->warehouse, 20);
+    goodsReturnStockFor($this->batch, $this->warehouse, 20);
 
     $this->salesman = Employee::factory()->create(['name' => 'Shayan Shah', 'supplier_id' => $this->supplier->id, 'is_active' => true]);
     $this->shop = Customer::factory()->create(['customer_name' => 'Madina Store']);
@@ -65,13 +65,13 @@ beforeEach(function () {
         'account_number' => 'ACC-G00001', 'customer_id' => $this->shop->id, 'employee_id' => $this->salesman->id,
         'opened_date' => now()->subMonth(), 'status' => 'active', 'created_by' => $this->admin->id,
     ]);
-    owes($this, 10000);
+    goodsReturnOwes($this, 10000);
 });
 
 /**
  * A receipt layer and the stock row a GRN would have left for this batch in this warehouse.
  */
-function stockFor(StockBatch $batch, Warehouse $warehouse, float $quantity, ?float $remaining = null): void
+function goodsReturnStockFor(StockBatch $batch, Warehouse $warehouse, float $quantity, ?float $remaining = null): void
 {
     $remaining ??= $quantity;
     $receipt = StockMovement::create([
@@ -93,7 +93,7 @@ function stockFor(StockBatch $batch, Warehouse $warehouse, float $quantity, ?flo
     ]);
 }
 
-function owes(object $t, float $amount): void
+function goodsReturnOwes(object $t, float $amount): void
 {
     CustomerEmployeeAccountTransaction::create([
         'customer_employee_account_id' => $t->shopAccount->id, 'transaction_date' => now()->toDateString(),
@@ -115,12 +115,12 @@ function goodsReturn(object $t, array $line = [], array $data = []): array
     ];
 }
 
-function glBalance(ChartOfAccount $account): float
+function goodsReturnGlBalance(ChartOfAccount $account): float
 {
     return round((float) JournalEntryDetail::where('chart_of_account_id', $account->id)->sum('debit') - (float) JournalEntryDetail::where('chart_of_account_id', $account->id)->sum('credit'), 2);
 }
 
-function postReturn(StockAdjustment $adjustment): array
+function goodsReturnPost(StockAdjustment $adjustment): array
 {
     return app(StockAdjustmentService::class)->postAdjustment($adjustment->fresh('items'));
 }
@@ -146,17 +146,17 @@ it('drafts a goods return at batch cost with the sale value from the rates', fun
 it('puts the stock back, credits the shop and writes the four journal lines when posted', function () {
     $adjustment = app(GoodsReturnService::class)->draft(goodsReturn($this), $this->admin);
 
-    $result = postReturn($adjustment);
+    $result = goodsReturnPost($adjustment);
 
     expect($result['success'])->toBeTrue($result['message']);
     $adjustment->refresh();
 
     expect((float) CurrentStockByBatch::where('stock_batch_id', $this->batch->id)->where('warehouse_id', $this->warehouse->id)->value('quantity_on_hand'))->toBe(25.0)
         ->and((float) StockValuationLayer::where('stock_batch_id', $this->batch->id)->sum('quantity_remaining'))->toBe(25.0)
-        ->and(glBalance($this->stockInHand))->toBe(1500.0)
-        ->and(glBalance($this->cogs))->toBe(-1500.0)
-        ->and(glBalance($this->sales))->toBe(2000.0)
-        ->and(glBalance($this->debtors))->toBe(-2000.0)
+        ->and(goodsReturnGlBalance($this->stockInHand))->toBe(1500.0)
+        ->and(goodsReturnGlBalance($this->cogs))->toBe(-1500.0)
+        ->and(goodsReturnGlBalance($this->sales))->toBe(2000.0)
+        ->and(goodsReturnGlBalance($this->debtors))->toBe(-2000.0)
         ->and(app(CustomerBalanceTransferService::class)->balance($this->shop->id, $this->salesman->id))->toBe(8000.0);
 
     $credit = $adjustment->customerTransaction;
@@ -177,9 +177,9 @@ it('refuses goods worth more than the shop owes that salesman', function () {
 
 it('refuses to post when the balance dropped below the value after the draft', function () {
     $adjustment = app(GoodsReturnService::class)->draft(goodsReturn($this, ['quantity' => 20]), $this->admin);
-    owes($this, -5000);
+    goodsReturnOwes($this, -5000);
 
-    $result = postReturn($adjustment);
+    $result = goodsReturnPost($adjustment);
 
     expect($result['success'])->toBeFalse()
         ->and($result['message'])->toContain('5,000.00')
@@ -191,10 +191,10 @@ it('refuses to post when the balance dropped below the value after the draft', f
 
 it('brings a depleted batch back to life', function () {
     $depleted = StockBatch::factory()->create(['product_id' => $this->product->id, 'status' => 'depleted', 'is_active' => false, 'unit_cost' => 300, 'selling_price' => 400]);
-    stockFor($depleted, $this->warehouse, 10, 0);
+    goodsReturnStockFor($depleted, $this->warehouse, 10, 0);
 
     $adjustment = app(GoodsReturnService::class)->draft(goodsReturn($this, ['stock_batch_id' => $depleted->id, 'quantity' => 2]), $this->admin);
-    expect(postReturn($adjustment)['success'])->toBeTrue();
+    expect(goodsReturnPost($adjustment)['success'])->toBeTrue();
 
     expect($depleted->fresh()->status)->toBe('active')
         ->and(CurrentStockByBatch::where('stock_batch_id', $depleted->id)->value('status'))->toBe('active')
@@ -208,12 +208,12 @@ it('opens the stock row of a batch the chosen warehouse never held', function ()
     expect((float) $adjustment->items->first()->unit_cost)->toBe(300.0)
         ->and((float) $adjustment->items->first()->system_quantity)->toBe(0.0);
 
-    expect(postReturn($adjustment)['success'])->toBeTrue();
+    expect(goodsReturnPost($adjustment)['success'])->toBeTrue();
 
     $row = CurrentStockByBatch::where('stock_batch_id', $this->batch->id)->where('warehouse_id', $other->id)->first();
     expect((float) $row->quantity_on_hand)->toBe(5.0)
         ->and((float) StockValuationLayer::where('stock_batch_id', $this->batch->id)->where('warehouse_id', $other->id)->sum('quantity_remaining'))->toBe(5.0)
-        ->and(glBalance($this->stockInHand))->toBe(1500.0);
+        ->and(goodsReturnGlBalance($this->stockInHand))->toBe(1500.0);
 });
 
 it('rejects a zero quantity, a negative rate, a batch of another product, and another company\'s salesman', function (array $line, array $data, string $key) {

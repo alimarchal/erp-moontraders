@@ -57,7 +57,7 @@ class SettingsMenu extends Menu
         ['key' => 'access', 'name' => 'Company & access', 'blurb' => 'Companies, users, roles and permissions, and how the pages look.', 'color' => '#636366', 'icon' => 'shield',
             'ids' => ['companies', 'users', 'roles', 'permissions', 'appearance', 'day-end-run']],
         ['key' => 'parties', 'name' => 'Customers & suppliers', 'blurb' => 'Who you sell to and buy from, and their opening balances.', 'color' => '#ff375f', 'icon' => 'users',
-            'ids' => ['customers', 'suppliers', 'opening-balances', 'investment-balances']],
+            'ids' => ['customers', 'suppliers', 'opening-balances', 'balance-transfers', 'investment-balances']],
         ['key' => 'products', 'name' => 'Products & stock', 'blurb' => 'Products, categories, units, promotions and warehouses.', 'color' => '#5e5ce6', 'icon' => 'cube',
             'ids' => ['products', 'categories', 'units-of-measure', 'promotions', 'warehouses', 'warehouse-types']],
         ['key' => 'staff', 'name' => 'Staff, vans & targets', 'blurb' => 'Employees and their pay, vans and monthly sales targets.', 'color' => '#30a46c', 'icon' => 'truck',
